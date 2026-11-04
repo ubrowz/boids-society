@@ -2105,6 +2105,12 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <input type="range" id="anemoneYSlider" min="0" max="100" value="0" step="1">
 <span class="ctrl-val" id="anemoneYVal">0%</span>
 </div>
+<div class="mini-note" style="margin-bottom:2px;">— <b>water level</b> (fish tanks) —</div>
+<div class="ctrl-row">
+<label title="How full the tank is. 100% = to the top, as before. Lower, the water surface shows as a gently moving bright line and the sky with drifting clouds appears above it, following the day cycle (blue by day, warm at dusk and dawn, stars at night). Fish, bubbles, food and the visitors stay under the surface; the turtle, ray and barracuda only come when the water is at least 65%. The water eases to a new level over a few seconds. Side view fish tanks only. A tide server on the Pi (tools/tide-server.py) can set it from Tidewalk's tide.">water level</label>
+<input type="range" id="waterLevelSlider" min="30" max="100" value="100" step="1">
+<span class="ctrl-val" id="waterLevelVal">100%</span>
+</div>
 <div class="mini-note" style="margin-bottom:2px;">— <b>bubbles</b> (fish tanks) —</div>
 <div class="ctrl-row">
 <label title="An airstone on the tank floor sends up a stream of air bubbles, in uneven pulses: small round ones that rise fairly straight with a slight zigzag, and bigger flattened ones that wobble and rock as they go. They speed up and swell a little on the way up and pop at the surface. Each bubble is clear with a bright rim and a highlight, so it adds light to the water instead of covering it. The stream sits at a fixed depth behind the middle of the tank, so fish swim in front of and behind it. The slider sets how much air: 0 = off.">bubbles</label>
@@ -3042,6 +3048,7 @@ wire('micRoomSlider','micRoomVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'o
 wire('dayCycleSlider','dayCycleVal',   v=>parseInt(v), v=>{ v=parseInt(v); return v===0 ? 'off' : v>=61 ? 'clock' : v+' min'; }, v=>{ DAY_CYCLE=v; });
 wire('nightLightSlider','nightLightVal', v=>parseInt(v)/100, v=>v+'%', v=>{ NIGHT_LIGHT=v; });
 wire('bubbleSlider','bubbleVal',       v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ BUBBLES=v; });
+wire('waterLevelSlider','waterLevelVal', v=>parseInt(v)/100, v=>v+'%', v=>{ WATER_TARGET=v; });
 wire('bubbleXSlider','bubbleXVal',     v=>parseInt(v)/100, v=>v+'%', v=>{ BUBBLE_X=v; });
 wire('cudaSlider','cudaVal',           v=>parseInt(v), v=>parseInt(v)===0?'off':v+' min', v=>{ CUDA_MIN=v; _cuda.wait=-1; });   // new timing: pick a fresh wait
 wire('cudaSizeSlider','cudaSizeVal',   v=>parseInt(v)/100, v=>v+'%', v=>{ CUDA_SIZE=v; });
@@ -3210,6 +3217,7 @@ _gfx.boids     = new PIXI.Graphics(); app.stage.addChild(_gfx.boids);
 _gfx.predators = new PIXI.Graphics(); app.stage.addChild(_gfx.predators);
 _gfx.splashes  = new PIXI.Graphics(); app.stage.addChild(_gfx.splashes);
 // day and night: one full-canvas quad over everything, MULTIPLIED onto the scene (see _dayStep) — no filter pass
+_gfx.surface   = new PIXI.Graphics(); app.stage.addChild(_gfx.surface);   // the water surface (_waterStep); the sky is its own mesh on top
 _gfx.light     = new PIXI.Graphics(); _gfx.light.blendMode = PIXI.BLEND_MODES.MULTIPLY; app.stage.addChild(_gfx.light);
 // Body sprite texture embedded as base64 — no file loading needed
 _defaultTex = PIXI.Texture.from(_BOID_PNG);
@@ -3296,6 +3304,12 @@ let N_PREDATORS      = parseInt(document.getElementById('predatorSlider').value)
 let FULL_DURATION    = parseInt(document.getElementById('fullDurSlider').value);
 let PREDATOR_DIET    = parseInt(document.getElementById('predatorDietSlider').value);
 let AUTO_DISEASE     = false;
+// WATER LEVEL: how full the tank is, 1 = to the top of the screen (the room's top, PANEL_TILT) … 0.3. The water level
+// slider (or the tide server, from Tidewalk's steps) sets WATER_TARGET; WATER_LEVEL eases toward it and everything keeps
+// below the surface: fish, bubbles, food, visitors (_surfD gives the surface in the room frame's d, down from the centre)
+let WATER_LEVEL = parseInt(document.getElementById('waterLevelSlider').value)/100, WATER_TARGET = WATER_LEVEL;
+function _surfD(F){ return -F.extD + 2*F.extD*(1-WATER_LEVEL); }
+function _wd(F, f){ const s=_surfD(F); return s + (f+1)/2*(F.extD-s); }   // a height in the tank (−1 top … 1 floor) → in the water column
 let _allDeadTimer    = 0;
 let _autoDisTimer    = 30 + Math.random()*60;
 const PREDATOR_RADIUS   = RADIUS * 0.7; // same size as a single boid
@@ -4375,7 +4389,7 @@ function _feedDrop(n){
 function _foodStep(dt){
   if(!_food.length) return;
   dt=Math.min(Math.max(dt||0,0),0.1);
-  const F=_roomFrame(), L=_anem.L>0 ? _anem.L : 4*RADIUS, top=-F.extD+0.5*RADIUS, bot=F.extD-0.5*RADIUS;
+  const F=_roomFrame(), L=_anem.L>0 ? _anem.L : 4*RADIUS, top=_surfD(F)+0.5*RADIUS, bot=F.extD-0.5*RADIUS;
   for(let i=_food.length-1; i>=0; i--){
     const f=_food[i];
     if(f.eaten || f.floor>28){ _food.splice(i,1); continue; }
@@ -4461,6 +4475,128 @@ function _dayStep(dt){
     g.beginFill(c); g.drawRect(0,0,canvas.width,canvas.height); g.endFill();
   }
 }
+// ── the water surface and the sky ────────────────────────────────────────────
+// When the tank is not full (WATER_LEVEL < 1): above the surface, the sky (_skyFrame); the surface itself a gently
+// moving bright line, seen from just below, with a pale glow under it where the surface mirrors the water. It stays
+// level in the ROOM, so it turns with PANEL_TILT. WATER_LEVEL eases toward WATER_TARGET over a few seconds. (From the
+// Tidewalk app's reef.html, without its swiped view, top view and morning haze.) Only in a side view fish tank: in
+// anything else the tank is full.
+let _wT = 0, _wGlow = null;
+function _waterStep(dt){
+  dt=Math.min(Math.max(dt||0,0),0.1); _wT+=dt;
+  const on = SIDE_VIEW && !UPRIGHT_SPRITE && _photoTank();
+  WATER_LEVEL+=((on ? WATER_TARGET : 1)-WATER_LEVEL)*(1-Math.exp(-dt/3));
+  const g=_gfx.surface; g.clear();
+  if(_wGlow) _wGlow.visible=false;
+  if(_sky) _sky.visible=false;
+  if(WATER_LEVEL>0.998) return;
+  const F=_roomFrame(), s=_surfD(F), R=Math.hypot(canvas.width,canvas.height), L=_anem.L>0 ? _anem.L : 4*RADIUS;
+  const P=(r,d)=>[F.cx+F.rx*r+F.dx*d, F.cy+F.ry*r+F.dy*d];
+  const wave=r=>0.020*L*Math.sin(r/(0.9*L)+1.3*_wT)+0.012*L*Math.sin(r/(0.37*L)-2.1*_wT+1.7);   // small ripples, two trains
+  const line=[]; for(let r=-R; r<=R+1; r+=6) line.push([r, s+wave(r)]);
+  _skyFrame(dt, F, s, L);                                        // the sky above it
+  // the underside of the surface, mirroring the water: a pale glow fading smoothly downward (a gradient texture,
+  // stretched along the surface and turned with the room)
+  if(!_wGlow){
+    const c=document.createElement('canvas'); c.width=4; c.height=256; const x=c.getContext('2d'), im=x.createImageData(4,256);
+    for(let y=0;y<256;y++){ const t=y/255, a=0.15*Math.pow(1-t,2.2); for(let k=0;k<4;k++){ const i=4*(y*4+k); im.data[i]=191; im.data[i+1]=230; im.data[i+2]=255; im.data[i+3]=Math.round(255*a); } }
+    x.putImageData(im,0,0); _wGlow=new PIXI.Sprite(PIXI.Texture.from(c)); _wGlow.anchor.set(0.5,0); _gfx.surface.addChild(_wGlow);
+  }
+  { const [x0,y0]=P(0, s+0.01*L); _wGlow.visible=true; _wGlow.position.set(x0,y0); _wGlow.rotation=Math.atan2(F.ry,F.rx);
+    _wGlow.width=2*R; _wGlow.height=0.6*L; }
+  // the bright line of the surface
+  g.lineStyle(Math.max(1,0.03*L), 0xe8f7ff, 0.75); g.moveTo(...P(line[0][0], line[0][1])); for(const [r,d] of line) g.lineTo(...P(r,d));
+  g.lineStyle(0);
+}
+// a fish never breaks the surface: its centre stays at least half its size under it
+function _underSurface(b){
+  if(WATER_LEVEL>0.998) return;
+  const F=_roomFrame(), vr=Math.max(b._visR||RADIUS,RADIUS), d=(b.x-F.cx)*F.dx+(b.y-F.cy)*F.dy, lim=_surfD(F)+0.55*vr;
+  if(d<lim){ b.x+=F.dx*(lim-d); b.y+=F.dy*(lim-d); }
+}
+// ── the sky above the water ──────────────────────────────────────────────────
+// Where the water has gone down, the sky shows: a gradient from a pale, hazy horizon (at the water) to a deeper blue
+// overhead, with real-looking clouds drifting by. One shader on a full-screen quad; every pixel below the surface
+// is discarded, so it costs nothing when the tank is full. The clouds are layered noise (fbm) on a plane overhead, seen
+// in perspective — smaller, flatter and fainter toward the horizon — lit from the sun's side (the density a little
+// toward the sun, subtracted: the edges facing it bright, the bellies grey), fuller cumulus below a thin, fast high
+// layer of cirrus. The wind moves them along the room's right; they also slowly change shape. It follows the time of
+// day (_day): blue by day, warm orange at dusk and dawn, dark blue with stars at night. The sky handles its own
+// light, so it is drawn after the day/night multiply quad. Room frame (uR right, uD down) so it turns with the tilt.
+const _SKY_VERT = `
+attribute vec2 aPos; uniform mat3 projectionMatrix; uniform mat3 translationMatrix; uniform vec2 uSize;
+varying vec2 vP;
+void main(void){ vP = aPos * uSize; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(vP, 1.0)).xy, 0.0, 1.0); }`;
+const _SKY_FRAG = `
+precision highp float;
+varying vec2 vP;
+uniform vec2 uC; uniform vec2 uR; uniform vec2 uD;
+uniform float uS; uniform float uL; uniform float uT; uniform float uH;
+uniform float uDay; uniform float uWarm; uniform vec2 uWind; uniform vec2 uSun;
+float hash(vec2 i){ i = mod(i, 256.0); return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y); }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++){ s += a * noise(p); p = p * 2.0 + vec2(17.0, 9.0); a *= 0.5; } return s; }
+void main(void){
+  vec2 q = vP - uC; float r = dot(q, uR), d = dot(q, uD);
+  // the same ripples as the surface line (_waterStep), so the sky ends exactly on it
+  float wave = 0.020 * uL * sin(r / (0.9 * uL) + 1.3 * uT) + 0.012 * uL * sin(r / (0.37 * uL) - 2.1 * uT + 1.7);
+  float edge = uS + wave - 0.012 * uL;
+  if (d > edge + 1.0) discard;
+  float a = clamp(edge + 1.0 - d, 0.0, 1.0);
+  float y = max(0.0, (uS - d) / uH);                            // height above the water, in screen heights
+  float x = r / uH;
+  // the sky: hazy at the horizon, deeper overhead
+  float g = pow(clamp(y * 1.5, 0.0, 1.0), 0.65);
+  vec3 top = mix(vec3(0.012, 0.020, 0.055), vec3(0.17, 0.40, 0.80), uDay);
+  vec3 hor = mix(vec3(0.045, 0.075, 0.14), vec3(0.68, 0.83, 0.95), uDay);
+  top = mix(top, vec3(0.24, 0.27, 0.52), uWarm); hor = mix(hor, vec3(1.0, 0.62, 0.38), uWarm);
+  vec3 sky = mix(hor, top, g);
+  // the sun's glow (by day high up, low and warm at dusk); its side of the clouds is lit
+  vec2 sv = vec2(x, y) - uSun; float sd = length(sv * vec2(1.0, 1.3));
+  sky += (0.30 * exp(-sd * 5.0) + 0.25 * exp(-sd * 22.0)) * mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.55, 0.30), uWarm) * max(uDay, uWarm);
+  vec2 toSun = normalize(-sv + vec2(0.0001));
+  // clouds on a plane overhead, in perspective
+  float z = 1.0 / (y + 0.07);
+  vec2 cp = vec2(x * z * 1.5, z * 1.6) + uWind;
+  vec2 wp = cp + 0.45 * vec2(fbm(cp * 0.6 + 3.1), fbm(cp * 0.6 + 7.7));   // warped: billowing heaps, not streaks
+  float n = fbm(wp);
+  float den = smoothstep(0.47, 0.66, n);
+  float nl = fbm(wp + vec2(toSun.x, -toSun.y) * 0.08);
+  float lit = clamp(0.60 + (n - nl) * 6.0 + 0.25 * (den - 0.5), 0.0, 1.0);   // the edge toward the sun bright, the thick middle a little darker
+  vec3 cb = mix(vec3(0.16, 0.18, 0.26), vec3(1.0, 0.99, 0.97), uDay); cb = mix(cb, vec3(1.0, 0.72, 0.55), uWarm);
+  vec3 cd = mix(vec3(0.05, 0.06, 0.09), vec3(0.60, 0.65, 0.74), uDay); cd = mix(cd, vec3(0.50, 0.38, 0.48), uWarm);
+  float hz = smoothstep(0.0, 0.12, y);                          // they dissolve into the haze at the horizon
+  vec3 cc = mix(cd, cb, lit);
+  // high thin cirrus, streaked along the wind, faster
+  vec2 hp = vec2(x * z * 0.30, z * 0.9) * vec2(0.7, 2.6) + uWind * 1.7;
+  float ci = smoothstep(0.56, 0.86, fbm(hp)) * 0.30 * (1.0 - den);
+  sky = mix(sky, cb, ci * hz);
+  sky = mix(sky, cc, den * hz * 0.96);
+  // stars at night, fixed in the sky (the room's), not where the clouds are
+  vec2 sc = floor(vec2(r, uS - d) / 2.5);
+  float st = step(0.9975, hash(sc + 31.0)) * (1.0 - uDay) * (1.0 - uWarm) * (1.0 - den) * smoothstep(0.05, 0.25, y);
+  sky += vec3(st * (0.5 + 0.5 * hash(sc + 7.0)));
+  gl_FragColor = vec4(sky * a, a);
+}`;
+let _sky = null, _skyWind = [Math.random()*200, Math.random()*200];
+function _skyFrame(dt, F, s, L){
+  if(!_sky){
+    const g=new PIXI.Geometry().addAttribute('aPos', new Float32Array([0,0, 1,0, 1,1, 0,1]), 2).addIndex(new Uint16Array([0,1,2, 0,2,3]));
+    const sh=PIXI.Shader.from(_SKY_VERT, _SKY_FRAG, { uSize:new Float32Array(2), uC:new Float32Array(2), uR:new Float32Array(2), uD:new Float32Array(2),
+      uS:0, uL:1, uT:0, uH:1, uDay:1, uWarm:0, uWind:new Float32Array(2), uSun:new Float32Array(2) });
+    _sky=new PIXI.Mesh(g, sh); app.stage.addChild(_sky);         // after the day/night quad: the sky has its own light
+  }
+  if(_sky.parent!==app.stage || app.stage.children[app.stage.children.length-1]!==_sky) app.stage.addChild(_sky);   // keep it on top
+  _sky.visible=true;
+  _skyWind[0]=(_skyWind[0]+dt*0.010)%256;                          // a slow drift along the room (noise units on the cloud plane)
+  _skyWind[1]=(_skyWind[1]+dt*0.0025)%256;                         // and a slower one toward you: the clouds come on and change shape
+  const u=_sky.shader.uniforms, sun=_day.s, warm=Math.min(1, 4*sun*(1-sun)*0.85);
+  u.uSize[0]=canvas.width; u.uSize[1]=canvas.height; u.uC[0]=F.cx; u.uC[1]=F.cy; u.uR[0]=F.rx; u.uR[1]=F.ry; u.uD[0]=F.dx; u.uD[1]=F.dy;
+  u.uS=s; u.uL=L; u.uT=_wT%62.8318; u.uH=Math.max(canvas.width,canvas.height); u.uDay=sun; u.uWarm=warm;
+  u.uWind[0]=_skyWind[0]; u.uWind[1]=_skyWind[1];
+  u.uSun[0]=-0.18; u.uSun[1]=0.04+0.30*Math.sqrt(sun);           // high by day, down at the horizon at dusk
+}
 // ── air bubbles ──────────────────────────────────────────────────────────────
 // An airstone on the floor at BUBBLE_X sends up bubbles in uneven pulses. Real bubbles: small ones (< ~2 mm) stay
 // round and rise fairly straight with a slight zigzag; bigger ones are flattened, wobble in shape and rock side to
@@ -4475,7 +4611,7 @@ let _bubTex = null, _bubOrder = [], _bubNext = 0, _bubPulse = 0, _bubPulseT = 0,
 function _bubbleStep(dt){
   dt=Math.min(Math.max(dt||0,0),0.1);
   const on = BUBBLES>0 && SIDE_VIEW && !UPRIGHT_SPRITE && _photoTank();
-  const F=_roomFrame(), L=_anem.L>0 ? _anem.L : 4*RADIUS, top=-F.extD;
+  const F=_roomFrame(), L=_anem.L>0 ? _anem.L : 4*RADIUS, top=_surfD(F);
   if(on){
     // the airstone pulses: a few seconds of strong flow, then weaker; a burst of big ones now and then
     if((_bubPulseT-=dt)<=0){ _bubPulse=0.4+Math.random()*1.0; _bubPulseT=0.8+Math.random()*2.5; }
@@ -4500,7 +4636,7 @@ function _bubbleStep(dt){
     if(b.pop>=0){ b.pop+=dt; if(b.pop>0.14){ _bubs.splice(i,1); } continue; }   // popping at the surface
     b.v+=(b.vt-b.v)*(1-Math.exp(-dt/0.25));                                         // up to rise speed in a fraction of a second
     b.d-=b.v*dt; b.ph+=6.2832*b.f*dt; b.zp+=6.2832*b.zf*dt;
-    const up=Math.max(0,Math.min(1,(F.extD-b.d)/(2*F.extD)));                    // 0 at the floor → 1 at the surface
+    const up=Math.max(0,Math.min(1,(F.extD-b.d)/Math.max(1,F.extD-top)));        // 0 at the floor → 1 at the surface
     b.rad=b.r0*(1+0.18*up);                                                        // swells as the pressure drops
     const zig=(b.big ? 0.55 : 0.3)*b.rad*Math.sin(b.zp);                          // zigzag, slow and gentle (~1 Hz) so the
                                                                                     // sideways speed stays well below the rise
@@ -4862,16 +4998,16 @@ function _turtleStep(dt){
   const F=_roomFrame(), L=_turtleLen(F), reach=0.9*L;
   if(!T.on){
     if(T.wait<0) T.wait=Math.max(1,TURTLE_MIN)*60*(0.5+Math.random());
-    if((T.wait-=dt)>0) return;
+    if((T.wait-=dt)>0 || WATER_LEVEL<0.65) return;                          // too shallow for a turtle: it comes when there is water again
     T.on=true; T.wait=-1; T.dir=Math.random()<0.5 ? 1 : -1; T.z=DEPTH>0 ? 0.78*DEPTH : 0;
-    T.d0=(-0.45+0.60*Math.random())*F.extD; T.d=T.d0; T.T=16+8*Math.random(); T.t=0; T.wob=Math.random()*6.2832;
+    T.d0=_wd(F,-0.45+0.60*Math.random()); T.d=T.d0; T.T=16+8*Math.random(); T.t=0; T.wob=Math.random()*6.2832;
     T.ph=0; T.amp=1; T.stroke=1; T.strokeT=4+3*Math.random(); T.r=-T.dir*(F.extR+reach);
   }
   T.t+=dt; T.v=2*(F.extR+reach)/T.T; T.r+=T.dir*T.v*dt;
   if((T.strokeT-=dt)<=0){ T.stroke=T.stroke ? 0 : 1; T.strokeT=T.stroke ? 4+4*Math.random() : 2+2*Math.random(); }   // bouts of strokes and glides
   T.amp+=(T.stroke-T.amp)*(1-Math.exp(-dt/0.8));
   T.ph+=2*Math.PI*0.42*dt*(0.25+0.75*T.amp);
-  T.d=T.d0+0.08*F.extD*Math.sin(2*Math.PI*T.t/T.T*0.6+T.wob)+0.012*F.extD*T.amp*Math.sin(T.ph+1.2);   // drifting, lifted a little by each stroke
+  T.d=T.d0+0.08*F.extD*WATER_LEVEL*Math.sin(2*Math.PI*T.t/T.T*0.6+T.wob)+0.012*F.extD*T.amp*Math.sin(T.ph+1.2);   // drifting, lifted a little by each stroke
   if(T.dir*T.r > F.extR+reach) T.on=false;
 }
 function _turtleDraw(){
@@ -4995,15 +5131,15 @@ function _rayStep(dt){
   const F=_roomFrame(), L=_raySpan(F), reach=0.9*L;                      // the tail's tip is ~0.9 wingspans behind the centre
   if(!_ray.on){
     if(_ray.wait<0) _ray.wait=Math.max(1,RAY_MIN)*60*(0.5+Math.random());
-    if((_ray.wait-=dt)>0) return;
+    if((_ray.wait-=dt)>0 || WATER_LEVEL<0.65) return;
     _ray.on=true; _ray.wait=-1;
     _ray.dir=Math.random()<0.5 ? 1 : -1; _ray.z=DEPTH>0 ? 0.80*DEPTH : 0;
-    _ray.d0=(-0.45+0.55*Math.random())*F.extD; _ray.d=_ray.d0;
+    _ray.d0=_wd(F,-0.45+0.55*Math.random()); _ray.d=_ray.d0;
     _ray.T=14+6*Math.random(); _ray.t=0; _ray.wob=Math.random()*6.2832; _ray.ph=0; _ray.flap=1; _ray.flapT=2+2*Math.random();
     _ray.r=-_ray.dir*(F.extR+reach);
   }
   _ray.t+=dt; _ray.v=2*(F.extR+reach)/_ray.T; _ray.r+=_ray.dir*_ray.v*dt;
-  _ray.d=_ray.d0+0.10*F.extD*Math.sin(2*Math.PI*_ray.t/_ray.T*0.7+_ray.wob);
+  _ray.d=_ray.d0+0.10*F.extD*WATER_LEVEL*Math.sin(2*Math.PI*_ray.t/_ray.T*0.7+_ray.wob);
   // a few slow beats, then a glide with the wings held level, then beats again
   if((_ray.flapT-=dt)<=0){ _ray.flap=_ray.flap>0.5 ? 0 : 1; _ray.flapT=_ray.flap ? 2.5+2.5*Math.random() : 1.5+2*Math.random(); }
   _ray.amp=(_ray.amp||0)+((_ray.flap ? 0.26 : 0.02)-(_ray.amp||0))*(1-Math.exp(-dt/0.6));
@@ -5030,7 +5166,7 @@ function _rayDraw(){
   const geom=_ray.mesh.geometry; geom.getBuffer('aPos').update(G.pos); geom.getBuffer('aNorm').update(G.nrm);
   const F=_roomFrame(), zs=zScaleOf(_ray), u=_ray.mesh.shader.uniforms;
   const x=F.cx+F.rx*_ray.r+F.dx*_ray.d, y=F.cy+F.ry*_ray.r+F.dy*_ray.d;
-  const ddr=0.10*F.extD*Math.cos(2*Math.PI*_ray.t/_ray.T*0.7+_ray.wob)*2*Math.PI*0.7/_ray.T/Math.max(1,_ray.v);
+  const ddr=0.10*F.extD*WATER_LEVEL*Math.cos(2*Math.PI*_ray.t/_ray.T*0.7+_ray.wob)*2*Math.PI*0.7/_ray.T/Math.max(1,_ray.v);
   u.uCenter[0]=x; u.uCenter[1]=y; u.uScale=_raySpan(F)*zs/(2*_RAY_S);    // model units → px: the wingspan is 2·half-span
   u.uYaw=_ray.dir>0 ? 0 : Math.PI;
   u.uRoll=-_ray.dir*(0.55+0.12*Math.sin(0.5*_ray.t+_ray.wob));           // banked toward the viewer: the spotted back shows
@@ -5077,18 +5213,18 @@ function _cudaStep(dt){
   if(!can || (CUDA_MIN<=0 && !_cuda.on && _cuda.wait!==0)){ _cuda.on=false; if(CUDA_MIN<=0 && _cuda.wait!==0) _cuda.wait=-1; return; }
   if(!_cuda.on){
     if(_cuda.wait<0) _cuda.wait=Math.max(1,CUDA_MIN)*60*(0.5+Math.random());       // a fresh wait (the first one too)
-    if((_cuda.wait-=dt)>0) return;
+    if((_cuda.wait-=dt)>0 || WATER_LEVEL<0.65) return;
     const F=_roomFrame(), L=Math.min((_anem.L>0 ? _anem.L : 4*RADIUS)*CUDA_SIZE, 2.2*F.extR);
     _cuda.on=true; _cuda.pass++; _cuda.wait=-1;
     _cuda.dir=Math.random()<0.5 ? 1 : -1; _cuda.z=DEPTH>0 ? 0.75*DEPTH : 0;   // drawn behind every fish anyway; not at the very back, or the water swallows it
-    _cuda.d0=(-0.50+0.60*Math.random())*F.extD; _cuda.d=_cuda.d0;                  // the upper and middle water
+    _cuda.d0=_wd(F,-0.50+0.60*Math.random()); _cuda.d=_cuda.d0;                  // the upper and middle water
     _cuda.T=8+4*Math.random(); _cuda.t=0; _cuda.wob=Math.random()*6.2832; _cuda.ph=Math.random()*6.2832;
     _cuda.r=-_cuda.dir*(F.extR+0.95*L);
   }
   const F=_roomFrame(), zs=zScaleOf(_cuda), L=Math.min((_anem.L>0 ? _anem.L : 4*RADIUS)*CUDA_SIZE, 2.2*F.extR), span=2*(F.extR+0.95*L);
   _cuda.t+=dt; _cuda.v=span/_cuda.T;
   _cuda.r+=_cuda.dir*_cuda.v*dt;
-  _cuda.d=_cuda.d0+0.08*F.extD*Math.sin(2*Math.PI*_cuda.t/_cuda.T*0.8+_cuda.wob);    // a slow rise and fall
+  _cuda.d=_cuda.d0+0.08*F.extD*WATER_LEVEL*Math.sin(2*Math.PI*_cuda.t/_cuda.T*0.8+_cuda.wob);    // a slow rise and fall
   _cuda.ph=(_cuda.ph+2*Math.PI*1.0*dt)%(2*Math.PI);                                  // unhurried tail beats
   if(_cuda.dir*_cuda.r > F.extR+L){ _cuda.on=false; return; }                         // gone past the far side
   // the fish take fright as its nose comes within reach (ahead of it, or level with it)
@@ -5114,7 +5250,7 @@ function _cudaDraw(){
   const F=_roomFrame(), zs=zScaleOf(_cuda), L=Math.min((_anem.L>0 ? _anem.L : 4*RADIUS)*CUDA_SIZE, 2.2*F.extR)*zs;
   const m=_getKoi3DMesh('cuda'), u=m.shader.uniforms;
   const x=F.cx+F.rx*_cuda.r+F.dx*_cuda.d, y=F.cy+F.ry*_cuda.r+F.dy*_cuda.d;
-  const ddr=0.08*F.extD*Math.cos(2*Math.PI*_cuda.t/_cuda.T*0.8+_cuda.wob)*2*Math.PI*0.8/_cuda.T/Math.max(1,_cuda.v);   // slope of the rise and fall
+  const ddr=0.08*F.extD*WATER_LEVEL*Math.cos(2*Math.PI*_cuda.t/_cuda.T*0.8+_cuda.wob)*2*Math.PI*0.8/_cuda.T/Math.max(1,_cuda.v);   // slope of the rise and fall
   u.uTex=_cuda.tex; u.uFinCol=_KOI3D_WHITE; u.uMature=-1; u.uFW=0;
   u.uCenter[0]=x; u.uCenter[1]=y; u.uScale=L;
   u.uYaw=(_cuda.dir>0 ? 0 : Math.PI)+0.10*Math.sin(0.7*_cuda.t+_cuda.wob); u.uPitch=Math.atan(ddr); u.uRoll=0; u.uTilt=PANEL_TILT;
@@ -5939,8 +6075,12 @@ if(sl>0.02 && !_ft){                                        // …settling into 
 const tall=Math.max(0,Math.min(1,(_RF.extD/Math.max(1,_RF.extR)-0.6)/0.9));
 if(tall>0 && !_ft && b._homeZ===undefined){
   if((b._lvlT=(b._lvlT||0)-dt)<=0){ b._lvl=-0.8+1.6*Math.random(); b._lvlT=10+Math.random()*15; }
-  wD+=tall*(1-sl)*Math.max(-0.8,Math.min(0.8,(b._lvl-dp)*2.5));
+  const lv=_wd(_RF,b._lvl)/Math.max(1,_RF.extD);                           // the level is in the water column, however full the tank
+  wD+=tall*(1-sl)*Math.max(-0.8,Math.min(0.8,(lv-dp)*2.5));
 }
+// the water surface: within about two body sizes under it a fish turns down, more strongly the closer it is
+if(WATER_LEVEL<0.998){ const vr=Math.max(b._visR||RADIUS,RADIUS), gap=(dp*_RF.extD-_surfD(_RF))/(2.5*vr);
+  if(gap<1) wD+=1.6*(1-Math.max(0,gap)); }
 // FEAR of the passing barracuda (see _cudaStep): it flees away from it and dives toward the floor; fades in ~7 s
 if(b._fear>0){
   const fr=b._fear; b._fear=Math.max(0,fr-dt/7);
@@ -8897,6 +9037,7 @@ updatePredators(dt);
 if(_mic.clap){ _mic.clap=false; if(MURMUR) _murFalconSend(); else if(FEED_N>0) _feedDrop(FEED_N); else _fishStartleAll(); }   // a clap on the microphone: feeding time, or every fish startles
 _foodStep(dt);
 _dayStep(dt);
+_waterStep(dt);
 _bubbleStep(dt);
 _cudaStep(dt);
 _rayStep(dt);
@@ -8933,6 +9074,7 @@ if(_BOLTZ_ROT>0) boid._sa += gaussianRandom(0,_BOLTZ_ROT); // Boltzmann thermal 
 boid.vx=Math.cos(boid._sa)*SPEED; boid.vy=Math.sin(boid._sa)*SPEED;
 if(boid._fish && !DIFF_MODE) _fishStep(boid,dt); else { boid.x+=boid.vx; boid.y+=boid.vy; }
 if(boid._rising) _fishRise(boid); else clampToBounds(boid);   // a newcomer swims up from below the tank floor first
+if(boid._fish && !boid._rising) _underSurface(boid);
 if(DIFF_MODE){ // damp net translation toward the frame's start; committing freezes a cell (migrate-then-settle)
   const _mot=DIFF_MOTILITY*(1-DIFF_SETTLE*boid.commitment); // undecided → motility; committed → ~0
   if(_mot<1){ boid.x=_mx0+(boid.x-_mx0)*_mot; boid.y=_my0+(boid.y-_my0)*_mot; }
