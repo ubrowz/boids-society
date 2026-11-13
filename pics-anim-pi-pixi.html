@@ -8782,6 +8782,10 @@ if(t.AURA_MODE!==undefined){ let n=((t.AURA_MODE-AURA_MODE)%3+3)%3; for(let i=0;
 if(t.RIPPLE_STYLE!==undefined){ let n=((t.RIPPLE_STYLE-RIPPLE_STYLE)%2+2)%2; for(let i=0;i<n;i++) document.getElementById('rippleStyleBtn').click(); }
 if(t.DIFF_MODE!==undefined)         clickTo(!!DIFF_MODE        !== !!t.DIFF_MODE,         'diffBtn');
 }
+// The controls and toggles as the dashboard starts (read here, at load, before anything moves them): what Import gives
+// one that an older export doesn't know about. (_defaultSettings, further down, is out of reach of the import code.)
+const _importDefaults={ inputs:{}, toggles:{ EVENT_FX, AURA_MODE, DIFF_MODE, SHOW_COLOR, SHOW_DETAILS, NO_OVERLAP, DIM_INFERTILE, UPRIGHT_SPRITE, SIDE_VIEW, KOI3D, MURMUR, immigrationEnabled, HUNT_MODE, HUE_LOCK, RIPPLE_STYLE } };
+document.querySelectorAll('input[type="range"],input[type="number"],input[type="color"]').forEach(el=>{ if(el.id) _importDefaults.inputs[el.id]=el.value; });
 document.getElementById('saveBtn').addEventListener('click',()=>{
 const blob=new Blob([JSON.stringify(_gatherSettings(),null,2)],{type:'application/json'});
 const url=URL.createObjectURL(blob);
@@ -9463,7 +9467,7 @@ const toggles={};
 const g=(n,k)=>{ const v=_importConst(boot,n); if(v!==undefined) toggles[k||n]=v; };
 g('EVENT_FX'); g('AURA_MODE'); g('DIFF_MODE'); g('SHOW_COLOR'); g('SHOW_DETAILS');
 g('NO_OVERLAP'); g('DIM_INFERTILE'); g('UPRIGHT_SPRITE'); g('SIDE_VIEW'); g('KOI3D'); g('immigrationEnabled');
-g('HUNT_MODE'); g('HUE_LOCK'); g('RIPPLE_STYLE');
+g('HUNT_MODE'); g('HUE_LOCK'); g('RIPPLE_STYLE'); g('MURMUR');
 return { app:'boid-world', v:1, inputs, toggles };
 }
 function _importApply(html, fname){
@@ -9517,10 +9521,15 @@ applyBgOverlayPNG(bgOv||null, null);
 if(RUN_MODE==='dash') _tankSend({boid:1,t:'bgoverlay',data:bgOv||null});
 const on=document.getElementById('bgOverlayName'); if(on) on.textContent=bgOv?'imported':'none';
 
+// an export older than some control or toggle: those go back to their starting values (_importDefaults). Left as
+// they were, an old flock export kept the reef's side view and low water from before, and showed the reef's sky
+let older=0;
+for(const id in _importDefaults.inputs) if(!(id in s.inputs)){ s.inputs[id]=_importDefaults.inputs[id]; older++; }
+s.toggles=Object.assign({}, _importDefaults.toggles, s.toggles||{});
 _applySettings(s);                       // drives every control
 if(comp && Array.isArray(comp.events)) _composition=comp;
 
-_compStatus('imported '+Object.keys(s.inputs).length+' controls'+(nImg?' · '+nImg+' images':'')+
+_compStatus('imported '+(Object.keys(s.inputs).length-older)+' controls'+(older?' · '+older+' newer ones at their defaults':'')+(nImg?' · '+nImg+' images':'')+
             (comp&&comp.events?' · '+comp.events.length+' events':'')+' ('+how+')');
 }
 _importFileInput.addEventListener('change',e=>{
