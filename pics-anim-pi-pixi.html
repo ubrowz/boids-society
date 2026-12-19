@@ -1774,7 +1774,7 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead shrink, darken and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="range" id="lifeSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeVal">off</span>
 </div>
@@ -3473,6 +3473,8 @@ function _lifeTint(hex, grey, dim){
 const l=Math.round(0.30*((hex>>16)&255)+0.59*((hex>>8)&255)+0.11*(hex&255));
 return _dim(_mixHex(hex,(l<<16)|(l<<8)|l,grey),1-dim);
 }
+// Just born, and wearing its image from birth (an image picked up later fades in the ordinary way)
+function _lifeNewborn(b){ return b._life>0 && b.isChild && b.age<BIRTH_DURATION && b.age+(b._imgTimer||0)<BIRTH_DURATION+0.2; }
 // This frame's pose on top of the ordinary one: _lsK size factor, _lsX/_lsY offset (px), _lsR lean (rad). Drawing only:
 // the physics and the depth layering never see it.
 function _lifePose(b, upright){
@@ -3491,6 +3493,12 @@ let k=1+0.07*L*b._lsA*Math.sin(b._lsPh), up=0;
 // falling in love: two hops, the second one lower
 const t=b._bondT!==undefined && mate ? (simClock-b._bondT)/0.9 : 1;
 if(t>=0 && t<1) up=Math.abs(Math.sin(6.2832*t))*(1-0.6*t)*L*Math.max(8,0.35*(b._visR||RADIUS));
+// a birth: both parents swell for a moment, and the child grows out from between them
+const ts=b._swellT!==undefined ? (simClock-b._swellT)/1.2 : 1;
+if(ts>=0 && ts<1) k*=1+0.22*L*Math.sin(Math.PI*ts);
+if(_lifeNewborn(b)){ const q=Math.min(1,b.age/1.6)-1; k*=Math.max(0.05,1+2.2*q*q*q+1.2*q*q); }   // from nothing, a little past its size, and back
+// death: shrinks and sinks while it fades
+if(b.dying){ const d=Math.min(1,b.fadeTimer/FADE_DURATION); k*=1-0.5*L*d*d; up-=1.2*L*d*d*Math.max(RADIUS,b._visR||RADIUS); }
 // up, right and down are the room's: the panel may hang rotated
 const ct=Math.cos(PANEL_TILT), st=Math.sin(PANEL_TILT);
 let lean=0;
@@ -5969,6 +5977,7 @@ function _deathAlpha(b){ return (b.dying && !b._fish) ? 1-(b.fadeTimer/FADE_DURA
 function _fadeInAlpha(t){ const p=1-t/BIRTH_DURATION; return p<=0 ? 0 : Math.pow(p,2.2); } // 0 → 1 over BIRTH_DURATION
 function _birthAlpha(boid){
 if(boid._noFade) return 1;           // a fish arrives by swimming up into view (_fishArrive), not by fading in
+if(_lifeNewborn(boid)) return Math.min(1,boid.age/0.3);   // life signs: it arrives by growing, not by fading in
 let a=1;
 if(boid.birthTimer>0) a=_fadeInAlpha(boid.birthTimer);
 if(boid._imgTimer>0)  a=Math.min(a,_fadeInAlpha(boid._imgTimer)); // arriving by acquiring an image
@@ -6639,7 +6648,7 @@ if(boid.age>=boid.maxLifespan || Math.random()<hazardRate(boid,scale)*dt) boid.d
 
 function killBoid(boid){
 boid.alive=false;
-spawnDeathSplash(boid.x,boid.y,boid.hue,boid.sat,zScaleOf(boid));
+spawnDeathSplash(boid.x+(boid._lsX||0),boid.y+(boid._lsY||0),boid.hue,boid.sat,zScaleOf(boid));
 if(boid.diseased){ rHistory.push(boid.infectCount); if(rHistory.length>30) rHistory.shift(); }
 deathEvents.push(simClock);
 _sndEvent('death');
@@ -6697,6 +6706,7 @@ const intervalScale=Math.pow(3.0,gp);
 boid.breedTimer=PREG_INTERVAL*intervalScale*(0.8+Math.random()*0.8);
 setPairChildren(boid.id,partner.id,born+1);
 spawnFlashPairs.set(pairKey(boid.id,partner.id),2.0);
+boid._swellT=partner._swellT=simClock;
 birthEvents.push(simClock);
 _sndEvent('birth');
 const mx=(boid.x+partner.x)/2+(Math.random()-0.5)*20;
@@ -7756,11 +7766,12 @@ if(_entry && _entry.natural){
          spr.tint=_mixHex(_koiGrey, (Math.round(255*g*_WATER_RGB[0]/wm)<<16)|(Math.round(255*g*_WATER_RGB[1]/wm)<<8)|Math.round(255*g*_WATER_RGB[2]/wm), _wf); }
 }
 if(_rip){ const _u=spr.shader.uniforms; _u.uWater=_WATER_RGB; _u.uWaterF=(_entry && _entry.natural) ? _wf : 0; }   // other images already got the water via _drawHex
-// life signs: the old lose their colour
+// life signs: the old and the dying lose their colour
 let _drain=0, _dark=0;
 if(boid._life>0){
   const _old=_lifeOld(boid);
   _drain=0.85*boid._life*_old; _dark=0.25*boid._life*_old;
+  if(boid.dying){ const _d=Math.min(1,boid.fadeTimer/FADE_DURATION); _drain=Math.max(_drain,0.85*boid._life*_d); _dark=Math.max(_dark,0.6*boid._life*_d); }
   if(_drain>0) spr.tint=_lifeTint(spr.tint,_drain,_dark);
 }
 if(_rip) spr.shader.uniforms.uFade=_drain;                   // always set: the meshes are pooled
