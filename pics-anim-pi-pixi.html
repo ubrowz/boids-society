@@ -1774,7 +1774,7 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: the young are one colour and small, and get their own colours by the time they are fertile; the old turn another colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. The ill shiver and flush in a third colour. At a divorce the bond line stretches thin and snaps. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: the young are one colour and small, and get their own colours by the time they are fertile; the old turn another colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. The ill shiver and flush in a third colour. At a divorce the bond line stretches thin and snaps. Whoever loses a partner hangs its head, small and dim, for a few seconds. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeSignsVal">off</span>
 </div>
@@ -3513,10 +3513,10 @@ return _mixHex(hex,_dim(col,Math.max((hex>>16)&255,(hex>>8)&255,hex&255)/255),mo
 }
 // Just born, and wearing its image from birth (an image picked up later fades in the ordinary way)
 function _lifeNewborn(b){ return b._life>0 && b.isChild && b.age<BIRTH_DURATION && b.age+(b._imgTimer||0)<BIRTH_DURATION+0.2; }
-// This frame's pose on top of the ordinary one: _lsK size factor, _lsKX/_lsKY extra for width/height, _lsX/_lsY offset (px), _lsR lean (rad), _lsW shiver (rad), _lsI the flush of illness (0..1). Drawing only:
+// This frame's pose on top of the ordinary one: _lsK size factor, _lsKX/_lsKY extra for width/height, _lsX/_lsY offset (px), _lsR lean (rad), _lsW shiver (rad), _lsI the flush of illness (0..1), _lsM mourning (0..1). Drawing only:
 // the physics and the depth layering never see it.
 function _lifePose(b, upright){
-if(!(b._life>0)){ b._lsK=b._lsKX=b._lsKY=1; b._lsX=b._lsY=b._lsR=b._lsW=b._lsI=0; return; }
+if(!(b._life>0)){ b._lsK=b._lsKX=b._lsKY=1; b._lsX=b._lsY=b._lsR=b._lsW=b._lsI=b._lsM=0; return; }
 const L=b._life;
 let dt=simClock-(b._lsT===undefined?simClock:b._lsT); b._lsT=simClock; if(dt<0||dt>0.25) dt=0;
 if(b._lsPh===undefined){ b._lsPh=Math.random()*6.2832; b._lsA=0; b._lsR=0; }
@@ -3550,12 +3550,19 @@ const flush=0.5-0.5*Math.cos(b._lsQP);
 b._lsI=b._lsQ*(0.25+0.75*flush)*Math.min(1,1.5*L);
 b._lsWP=((b._lsWP||0)+6.2832*4*dt)%6.2832;                      // 4 Hz: seven frames a swing, so it shivers instead of jerking
 b._lsW=0.09*L*b._lsQ*flush*Math.sin(b._lsWP);
+// mourning: from the moment its partner starts dying until 4 s after it is gone, or until it finds someone new, it hangs
+// its head toward where the partner was (upright images), smaller and dimmer. Mostly form: dim alone is lost on an LED panel
+const lost=!b.dying && p && p.alive && p.dying, grief=lost || (!b.dying && !p && simClock-b._mournT<4);
+if(lost && !((b._lsM||0)>0.05)) b._mournS=((p.x-b.x)*Math.cos(PANEL_TILT)+(p.y-b.y)*Math.sin(PANEL_TILT))<0 ? -1 : 1;
+b._lsM=(b._lsM||0)+((grief?1:0)-(b._lsM||0))*(1-Math.exp(-2*dt));
+k*=1-0.25*L*b._lsM;
 // death: shrinks and sinks while it fades
 if(b.dying){ const d=Math.min(1,b.fadeTimer/FADE_DURATION); k*=1-0.5*L*d*d; sink=1.2*L*d*d*Math.max(RADIUS,b._visR||RADIUS); }
 // right and down are the room's: the panel may hang rotated
 const ct=Math.cos(PANEL_TILT), st=Math.sin(PANEL_TILT);
 let lean=0;
 if(mate && upright){ const dx=mate.x-b.x, dy=mate.y-b.y; lean=0.16*L*(dx*ct+dy*st)/Math.max(40,Math.hypot(dx,dy)); }
+if(upright && grief) lean=0.45*L*(b._mournS||1);
 b._lsR+=(lean-b._lsR)*Math.min(1,dt*3);
 b._lsK=k; b._lsX=-sink*st; b._lsY=sink*ct;
 }
@@ -6713,6 +6720,7 @@ if(boid.partnerId!==null){
 const partner=boidMap.get(boid.partnerId);
 if(partner&&partner.alive){
 partner.partnerId=null;
+partner._mournT=simClock;
 _sndEvent('unbond');
 partner.breedTimer=PREG_INTERVAL*(0.5+Math.random());
 for(const o of boids) clearPair(partner.id,o.id);
@@ -7159,6 +7167,7 @@ const edible = PREDATOR_DIET===1 || (PREDATOR_DIET===2 ? boidInPreferredFamily(b
 if(edible){
 // eat it
 b.alive=false;
+{ const w=b.partnerId!==null ? boidMap.get(b.partnerId) : undefined; if(w) w._mournT=simClock; }   // life signs: its partner mourns
 spawnDeathSplash(b.x,b.y,b.hue,b.sat,zScaleOf(b));
 _sndEvent('kill'); // predator catch = thud + snare crack (natural/disease deaths stay 'death' = thud only)
 pred.lastEaten=simClock;
@@ -7855,6 +7864,7 @@ if(_rip){ const _u=spr.shader.uniforms; _u.uWater=_WATER_RGB; _u.uWaterF=(_entry
 if(_rip){ const _u=spr.shader.uniforms; _u.uFade=_mono;      // always set: the meshes are pooled
   if(_mono>0){ _u.uMono[0]=((_monoCol>>16)&255)/255; _u.uMono[1]=((_monoCol>>8)&255)/255; _u.uMono[2]=(_monoCol&255)/255; } }
 else if(_mono>0) spr.tint=_lifeTint(spr.tint,_monoCol,_mono);
+if(boid._lsM>0.01) spr.tint=_dim(spr.tint,1-0.40*boid._life*boid._lsM);   // mourning
 // _bodyScale calibration × user image-scale slider (eased so size changes glide). A sprite scales
 // its own texture; a mesh is a UNIT square, so the texture's size has to go into its scale too.
 const _s0 = r/_bodyScale*_imgScaleShown, _s = _s0*boid._lsK;   // _lsK: the life signs' breathing (1 = none)
