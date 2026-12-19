@@ -1745,21 +1745,16 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <section class="panel">
 <h2>Life signs show</h2>
 <div class="ctrl-row">
-<label title="How long the images show their lives: life signs at the value of its own slider, and bond lines. Then quiet again, and so on for ever. Off = no show: life signs and event fx do what their own controls say.">life</label>
-<input type="range" id="showLifeSlider" min="0" max="11" value="0" step="1">
-<span class="ctrl-val" id="showLifeVal">off</span>
+<label title="One clap (or a knock, a door slam) and the images show their lives: life signs at the value of its own slider, and bond lines. The next clap takes them away again, and so on. This is how far the sound must jump above the room's recent level; lower = more sensitive. Applause counts as one clap: it needs 1.5 s without a loud sound before it listens again. Uses the same microphone server as mic clap; while this is on, a clap does only this (no feeding, no startling). 0 = off: life signs and event fx do what their own controls say.">clap</label>
+<input type="range" id="showClapSlider" min="0" max="100" value="0" step="1">
+<span class="ctrl-val" id="showClapVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="How long the tank runs without life signs and without event fx. The show starts with this.">quiet</label>
-<input type="range" id="showQuietSlider" min="1" max="11" value="5" step="1">
-<span class="ctrl-val" id="showQuietVal">5 min</span>
+<label title="How gradually the life signs and bond lines come and go after a clap. 0 = at once.">transition</label>
+<input type="range" id="showFadeSlider" min="0" max="20" value="2" step="1">
+<span class="ctrl-val" id="showFadeVal">2 s</span>
 </div>
-<div class="ctrl-row">
-<label title="How gradually the life signs and bond lines come and go (part of the time above). 0 = at once.">transition</label>
-<input type="range" id="showFadeSlider" min="0" max="20" value="5" step="1">
-<span class="ctrl-val" id="showFadeVal">5 s</span>
-</div>
-<div class="mini-note">Alternates quiet and life for ever, also in an export. Set <b>life signs</b> (Appearance) to the strength you want, e.g. 100%. While the show runs it decides event fx: off when quiet, bonds in the life part.</div>
+<div class="mini-note">Starts quiet. One clap: the images show their lives; another clap: quiet again. Needs the microphone server (Pi: its own · Mac: mock_mic.py). Set <b>life signs</b> (Appearance) to the strength you want, e.g. 100%. While this is on it decides event fx: off when quiet, bonds when the lives show.</div>
 </section>
 
 <section class="panel">
@@ -2632,7 +2627,7 @@ const _cuda = { wait:-1, on:false, r:0, d:0, d0:0, z:0, dir:1, v:0, t:0, T:1, ph
 // day and night (see _dayStep): s = sunlight 1 day … 0 night · sleep = how much the fish rest · rgb = the light's colour (multiplies the scene)
 const _day = { s:1, sleep:0, warm:0, rgb:[1,1,1], name:'' };
 // microphone (see _micPoll): level / room level in % · clap waiting for the next frame · noise 0..1 (room loudness × MIC_ROOM)
-const _mic = { level:0, ambient:0, over:false, busy:false, lastClap:0, lastOk:0, timer:null, clap:false, noise:0 };
+const _mic = { level:0, ambient:0, over:false, busy:false, lastClap:0, lastLoud:-1e9, lastOk:-1e9, timer:null, clap:false, noise:0 };
 let _k3From = 0, _k3Idx = 0;                                                           // first draw index allowed 3D (the nearest get it) / this frame's 3D count (depth slices)                                                                 // fish seen through the glass: face left/right, small pitch, swing round to turn (see drawBoid)
 let _drawIdx = 0, _swimFrom = 0;
 let _causT = 0, _causScale = 0.06;
@@ -2751,23 +2746,20 @@ bondLinesBtn.addEventListener('click', () => {
 });
 
 // ── life signs show ──────────────────────────────────────────────────────────
-// Alternates for ever: quiet (no life signs, no event fx) → life (life signs at their slider's value, bond lines) → quiet …
+// A clap on the microphone (see _micPoll) switches between quiet (no life signs, no event fx; the start) and life (life
+// signs at their slider's value, bond lines).
 // _showK is how much of it is showing (0..1) and multiplies the life signs and the bond lines, so they come and go
-// gradually. Without a show it is 1, and the ordinary controls decide. Runs on the simulation's time, in exports too.
-const _SHOW_MINS=[0,0.5,1,2,3,5,10,15,20,30,45,60];            // what the two time sliders' steps stand for, in minutes
-function _showFmt(i){ const m=_SHOW_MINS[i]; return !m ? 'off' : m<1 ? m*60+' s' : m+' min'; }
-let SHOW_LIFE  = _SHOW_MINS[parseInt(document.getElementById('showLifeSlider').value)]*60;    // seconds, 0 = no show
-let SHOW_QUIET = _SHOW_MINS[parseInt(document.getElementById('showQuietSlider').value)]*60;
+// gradually. Without a show it is 1, and the ordinary controls decide. Works in exports too.
+let SHOW_CLAP  = parseInt(document.getElementById('showClapSlider').value);   // rise above the room level (%) that counts as a clap; 0 = no show
 let SHOW_FADE  = parseInt(document.getElementById('showFadeSlider').value);
-let _showOn=SHOW_LIFE>0, _showAlive=false, _showT=0, _showLin=_showOn?0:1, _showK=_showLin;
+let _showOn=SHOW_CLAP>0, _showAlive=false, _showLin=_showOn?0:1, _showK=_showLin;
 function _showStep(dt){
-if((SHOW_LIFE>0)!==_showOn){                                   // switched on or off: a show starts with the quiet part
-  _showOn=!_showOn; _showAlive=false; _showT=0;
+if((SHOW_CLAP>0)!==_showOn){                                   // switched on or off: a show starts with the quiet part
+  _showOn=!_showOn; _showAlive=false;
   if(!_showOn){ _showLin=_showK=1; _applyEventFx(); }
 }
 if(!_showOn) return;
-_showT+=dt;
-if(_showT>=(_showAlive ? SHOW_LIFE : SHOW_QUIET)){ _showAlive=!_showAlive; _showT=0; }
+if(_mic.clap){ _mic.clap=false; _showAlive=!_showAlive; }       // taken here, so the fish don't get it
 const step=SHOW_FADE>0 ? dt/SHOW_FADE : 1;
 _showLin=Math.max(0,Math.min(1,_showLin+(_showAlive ? step : -step)));
 _showK=_showLin*_showLin*(3-2*_showLin);
@@ -3099,8 +3091,7 @@ for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSiz
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
 wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 wire('pulseDirSlider','pulseDirVal',   v=>parseInt(v), v=>['','height','width','both'][v], v=>{ PULSE_DIR=v; });
-wire('showLifeSlider','showLifeVal',   v=>parseInt(v), _showFmt, v=>{ SHOW_LIFE=_SHOW_MINS[v]*60; });
-wire('showQuietSlider','showQuietVal', v=>parseInt(v), _showFmt, v=>{ SHOW_QUIET=_SHOW_MINS[v]*60; });
+wire('showClapSlider','showClapVal',   v=>parseInt(v), v=>v===0?'off':'rise ≥ '+v+'%', v=>{ SHOW_CLAP=v; _micApply(); });
 wire('showFadeSlider','showFadeVal',   v=>parseInt(v), v=>v+' s', v=>{ SHOW_FADE=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
   MONO_HEX=parseInt(e.target.value.slice(1),16);
@@ -4498,24 +4489,28 @@ function _micPoll(){
   _mic.busy=true;
   fetch(MIC_URL, {cache:'no-store'})
     .then(r=>r.text())
-    .then(v=>{ _mic.level=parseInt(v,10)||0; _mic.lastOk=performance.now(); })
+    .then(v=>{ _mic.level=parseInt(v,10)||0; const t=performance.now();
+      if(t-_mic.lastOk>2000) _mic.ambient=_mic.level;   // first contact, or the server is back: the room as it is now, not a clap
+      _mic.lastOk=t; })
     .catch(()=>{ _mic.level=0; })
     .then(()=>{
       _mic.busy=false;
-      const rise=Math.max(1,MIC_CLAP||25), jump=_mic.level-_mic.ambient, over=MIC_CLAP>0 && jump>=rise;
+      const need=SHOW_CLAP||MIC_CLAP;                  // the life signs show has its own threshold, and takes the claps
+      const rise=Math.max(1,need||25), jump=_mic.level-_mic.ambient, over=need>0 && jump>=rise;
       // room level: down fast; up slowly within half a clap's rise; a bigger jump (a clap, or the room really getting
       // louder) is followed only very slowly — a 0.5 s clap hardly moves it, a room that stays loud is caught up in ~20 s
       _mic.ambient += (jump<0 ? 0.2 : jump<rise/2 ? 0.03 : 0.005)*jump;
       const now=performance.now();
-      if(over && !_mic.over && now-_mic.lastClap>MIC_CLAP_COOLDOWN_MS){ _mic.lastClap=now; _mic.clap=true; }
+      if(over && !_mic.over && now-_mic.lastClap>MIC_CLAP_COOLDOWN_MS && (!SHOW_CLAP || now-_mic.lastLoud>1500)){ _mic.lastClap=now; _mic.clap=true; }   // show: applause is one clap
+      if(over) _mic.lastLoud=now;
       _mic.over=over;
       _mic.noise=MIC_ROOM*Math.max(0,Math.min(1,(_mic.ambient-10)/50));   // a quiet room (≤10%) leaves the fish alone; ~60% is as unsettling as it gets
     });
 }
 function _micApply(){
-  const want = RUN_MODE!=='dash' && (MIC_CLAP>0 || MIC_ROOM>0);
+  const want = RUN_MODE!=='dash' && (SHOW_CLAP>0 || MIC_CLAP>0 || MIC_ROOM>0);
   if(want && !_mic.timer) _mic.timer=setInterval(_micPoll, MIC_POLL_MS);
-  else if(!want && _mic.timer){ clearInterval(_mic.timer); _mic.timer=null; Object.assign(_mic,{level:0,ambient:0,over:false,clap:false,noise:0}); }
+  else if(!want && _mic.timer){ clearInterval(_mic.timer); _mic.timer=null; Object.assign(_mic,{level:0,ambient:0,over:false,clap:false,noise:0,lastOk:-1e9}); }
 }
 // with an anemone: how many clownfish are at home right now (homing toward it), of all clownfish
 function _anemHint(){
