@@ -3250,11 +3250,9 @@ _gfx.predFin = new PIXI.Graphics(); app.stage.addChild(_gfx.predFin);
 _gfx.bodySprites = new PIXI.Container();
 app.stage.addChild(_gfx.bodySprites);
 // Above-body overlays (small localised features, drawn over all bodies):
-//   bondLines — threads between partners (above the bodies: big images used to hide them completely)
 //   boids     — boid glow, eyes, beak, disease dot, birth ring
 //   predators — predator beak, eyes, family dot
 //   splashes  — death bursts, on top
-_gfx.bondLines = new PIXI.Graphics(); app.stage.addChild(_gfx.bondLines);
 _gfx.boids     = new PIXI.Graphics(); app.stage.addChild(_gfx.boids);
 _gfx.predators = new PIXI.Graphics(); app.stage.addChild(_gfx.predators);
 _gfx.splashes  = new PIXI.Graphics(); app.stage.addChild(_gfx.splashes);
@@ -7493,38 +7491,51 @@ function _dim(hex,k){
   return (((r*k)|0)<<16)|(((g*k)|0)<<8)|((b*k)|0);
 }
 
+// Bond lines lie IN the tank, among the bodies: each just above the nearer of its two partners, so it shows on both of
+// them, and any body nearer than that covers it. (One layer over everything left lines hovering over strangers' images.)
+// One stretched white sprite per segment, pooled; b._zi is the draw order drawBoid gave the body this frame (-1 = not drawn).
+const _bondSprites=[];
+let _bondUsed=0;
+function _bondSeg(x0,y0,x1,y1,w,alpha,z){
+let s=_bondSprites[_bondUsed];
+if(!s){ s=new PIXI.Sprite(PIXI.Texture.WHITE); s.anchor.set(0,0.5); _gfx.bodySprites.addChild(s); _bondSprites.push(s); }
+_bondUsed++;
+s.x=x0; s.y=y0; s.rotation=Math.atan2(y1-y0,x1-x0);
+s.width=Math.hypot(x1-x0,y1-y0); s.height=w;
+s.alpha=Math.max(0,Math.min(1,alpha)); s.zIndex=z; s.visible=true;
+}
+function _bondZ(a,b){ return Math.max(a._zi,b._zi)+0.25; }       // the overlay image sits at a half
 // Life signs: the line of a couple that divorces (event fx bonds or all). It thins out and turns brighter, then snaps in the
 // middle, and each half springs back to its own image.
 let _splitLines=[];
-function _drawSplitLines(g){
+function _drawSplitLines(){
 for(let i=_splitLines.length-1;i>=0;i--){
   const {a,b,t}=_splitLines[i], u=(simClock-t)/1.1;
   if(u>=1 || u<0 || !a.alive || !b.alive || a.partnerId===b.id || a._life<=0 || b._life<=0){ _splitLines.splice(i,1); continue; }
+  if(!(a._zi>=0 && b._zi>=0)) continue;
   const ax=(a._drawX!==undefined?a._drawX:a.x)+(a._lsX||0), ay=(a._drawY!==undefined?a._drawY:a.y)+(a._lsY||0);
   const bx=(b._drawX!==undefined?b._drawX:b.x)+(b._lsX||0), by=(b._drawY!==undefined?b._drawY:b.y)+(b._lsY||0);
-  const z=(zScaleOf(a)+zScaleOf(b))/2, S=0.55;                 // S: the moment it snaps
+  const z=(zScaleOf(a)+zScaleOf(b))/2, S=0.55, zi=_bondZ(a,b);   // S: the moment it snaps
   if(u<S){
     const q=u/S;
-    g.lineStyle((2.2-1.4*q)*z, 0xffffff, 0.60+0.40*q);
-    g.moveTo(ax,ay); g.lineTo(bx,by);
+    _bondSeg(ax,ay,bx,by,(2.2-1.4*q)*z,0.60+0.40*q,zi);
   } else {
     const q=(u-S)/(1-S), len=0.5*(1-q)*(1-q);                  // quickly at first, like a rubber band
-    g.lineStyle(3*z, 0xffffff, 1-0.5*q);
-    g.moveTo(ax,ay); g.lineTo(ax+(bx-ax)*len, ay+(by-ay)*len);
-    g.moveTo(bx,by); g.lineTo(bx+(ax-bx)*len, by+(ay-by)*len);
+    _bondSeg(ax,ay,ax+(bx-ax)*len,ay+(by-ay)*len,3*z,1-0.5*q,zi);
+    _bondSeg(bx,by,bx+(ax-bx)*len,by+(ay-by)*len,3*z,1-0.5*q,zi);
   }
 }
 }
 function drawBondLines(){
-const g=_gfx.bondLines; g.clear();
+_bondUsed=0; for(const s of _bondSprites) s.visible=false;
 if(!SHOW_BONDS){ _splitLines.length=0; return; } // hidden only in event-fx mode "off"
-if(_splitLines.length) _drawSplitLines(g);
+if(_splitLines.length) _drawSplitLines();
 const drawn=new Set();
 for(const boid of boids){
 if(!boid.alive||boid.partnerId===null) continue;
 const partner=boidMap.get(boid.partnerId);
 if(!partner||!partner.alive) continue;
-if(!_bodyShown(boid)||!_bodyShown(partner)) continue; // no thread to a body that isn't drawn
+if(!(boid._zi>=0 && partner._zi>=0)) continue; // no thread to a body that isn't drawn
 const key=Math.min(boid.id,partner.id)+'-'+Math.max(boid.id,partner.id);
 if(drawn.has(key)) continue; drawn.add(key);
 const alpha=Math.min(
@@ -7537,17 +7548,14 @@ const flashTime=spawnFlashPairs.get(key)||0;
 // read a touch brighter/thicker, but all stay thin and white.
 const lw = flashTime>0 ? 2.8 : fertile ? 2.2 : 1.6;
 const a  = flashTime>0 ? 0.80 : fertile ? 0.60 : 0.45;
-g.lineStyle(lw*((zScaleOf(boid)+zScaleOf(partner))/2), 0xffffff, alpha*a);
 // filtered positions, so the threads stay attached to the bodies. Guarded: a boid drawn before
 // its first _drawPosStep has no _drawX yet, and undefined in a Graphics path is NaN geometry.
 const x0=(boid._drawX!==undefined?boid._drawX:boid.x)+(boid._lsX||0), y0=(boid._drawY!==undefined?boid._drawY:boid.y)+(boid._lsY||0);
 const x1=(partner._drawX!==undefined?partner._drawX:partner.x)+(partner._lsX||0), y1=(partner._drawY!==undefined?partner._drawY:partner.y)+(partner._lsY||0);
 let reach=1;                             // life signs: a new bond draws itself from one to the other
 if((boid._life>0 || partner._life>0) && boid._bondT!==undefined){ const t=Math.max(0,Math.min(1,(simClock-boid._bondT)/0.9)); reach=t*t*(3-2*t); }
-g.moveTo(x0,y0);
-g.lineTo(x0+(x1-x0)*reach, y0+(y1-y0)*reach);
+_bondSeg(x0,y0,x0+(x1-x0)*reach,y0+(y1-y0)*reach,lw*((zScaleOf(boid)+zScaleOf(partner))/2),alpha*a,_bondZ(boid,partner));
 }
-g.lineStyle(0);
 }
 
 // Append a point to a trail WITHOUT allocating: once at capacity the oldest point object is
@@ -7659,6 +7667,7 @@ ctx.lineWidth=4; ctx.stroke();
 function drawBoid(boid){
 // NOTE: caller must do _gfx.boids.clear() once before the per-boid loop
 const g=_gfx.boids;
+boid._zi=-1;                         // its place in the draw order, once it is drawn (the bond lines need it)
 boid._life=0;                        // until it turns out to wear an image (below)
 if(MURMUR){ boid._fish=false; return; }   // the murmuration: the society's own boids are not seen (_murDraw draws the starlings)
 // Resolve this boid's image FIRST, because a boid with nothing to wear may not be drawn at all —
@@ -7885,7 +7894,7 @@ if(boid._lsM>0.01) spr.tint=_dim(spr.tint,1-0.40*boid._life*boid._lsM);   // mou
 const _s0 = r/_bodyScale*_imgScaleShown, _s = _s0*boid._lsK;   // _lsK: the life signs' breathing (1 = none)
 const _sx=_s*_flipX*boid._lsKX, _sy=_s*boid._lsKY;           // a new couple's pulse can go one way only
 if(_rip) spr.scale.set(_bt.width*_sx, _bt.height*_sy); else spr.scale.set(_sx, _sy);
-spr.zIndex=_zOrder++; // meshes are appended to the container wherever they are created, so depth order has to be explicit
+boid._zi=_zOrder; spr.zIndex=_zOrder++; // meshes are appended to the container wherever they are created, so depth order has to be explicit
 // true on-screen half-extent of THIS boid's image (px) — pool images can differ in
 // pixel size, so the depth layering measures each boid's real footprint, not a constant
 boid._visR = 0.5 * Math.max(_bt.width, _bt.height) * _s0; // without the breathing, or it would push the neighbours about; from _s0, not spr.scale.x — a mesh's scale already has the texture size folded in
@@ -9215,7 +9224,6 @@ for(const boid of boids) if(boid.alive) computePressure(boid);
 
 drawBackground();
 drawTrails();
-drawBondLines();
 drawBirthRings();
 updateCollisions();
 updatePredators(dt);
@@ -9353,6 +9361,7 @@ _foodFrame(); _bubbleFrame(); _cudaDraw(); _rayDraw(); _turtleDraw(); _murDraw()
 for(const it of _drawList){ if(_anem.on) _anemPlace(it.z); _foodPlace(it.z); _bubblePlace(it.z); if(it._pred) drawPredator(it); else drawBoid(it); _drawIdx++; }
 if(_anem.on) _anemPlace(-Infinity);   // a half no body is nearer than goes in front of them all
 _foodPlace(-Infinity); _bubblePlace(-Infinity);
+drawBondLines();                      // after the bodies: it needs their draw order
 // overlay image sits at a mid-depth (BG_OVERLAY_DEPTH·DEPTH). _drawList is far→first, and each drawn
 // body took zIndex = its position in that order, so count the bodies farther than the overlay and
 // slot it in between. DEPTH<=0 → no meaningful z, put it behind every body.
@@ -9367,7 +9376,7 @@ if(_bgOverlayMesh && _bgOverlayMesh.visible){
 // Pooled sprites are assigned in depth order, so their child order already IS the draw order and
 // no sorting is needed. Ripple meshes / the overlay are appended wherever they were created, so
 // zIndex sorting has to be on while one is visible — it costs a sort of every child, every frame.
-_gfx.bodySprites.sortableChildren = _rippleUsed>0 || _koi3dUsed>0 || _cuda.vis || _ray.vis || _turtle.vis || _anem.on || _foodOrder.length>0 || _bubOrder.length>0 || (_bgOverlayMesh && _bgOverlayMesh.visible);
+_gfx.bodySprites.sortableChildren = _bondSprites.length>0 || _rippleUsed>0 || _koi3dUsed>0 || _cuda.vis || _ray.vis || _turtle.vis || _anem.on || _foodOrder.length>0 || _bubOrder.length>0 || (_bgOverlayMesh && _bgOverlayMesh.visible);
 drawDeathSplashes();
 if(_PYRAMID_SEEN && simClock - lastPyramidUpdate >= pyramidRefreshInterval){
 lastPyramidUpdate = simClock;
