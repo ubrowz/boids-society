@@ -1781,6 +1781,11 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="lifeSignsVal">off</span>
 </div>
 <div class="ctrl-row">
+<label title="Which way a new couple pulsates (life signs): the images stretch and shrink in height only, in width only, or in both. For images that turn with their movement, width is the length of the body.">pulse</label>
+<input type="range" id="pulseDirSlider" min="1" max="3" value="1" step="1">
+<span class="ctrl-val" id="pulseDirVal">height</span>
+</div>
+<div class="ctrl-row">
 <label title="Ties lightness to depth: boids at the front render lighter, boids at the back darker, by this many L units either side of the tint L above. 0 = off (flat lighting, the original look). Needs depth &gt; 0. Keep tint L + this &lt;= 100 or the front half clips and the effect loses range; at the default tint L of 50 the full ±50 is available. Applies to body, trail, tail, beak and aura together — and works in greyscale too.">depth light</label>
 <input type="range" id="depthLightSlider" min="0" max="50" value="30" step="1">
 <span class="ctrl-val" id="depthLightVal">±30</span>
@@ -2552,6 +2557,7 @@ let WATER_HEX  = parseInt(document.getElementById('waterColorInput').value.slice
 let WATER_TINT = parseInt(document.getElementById('waterTintSlider').value)/100;          // how far the very back blends into it
 let SIZE_VAR   = parseInt(document.getElementById('sizeVarSlider').value)/100;            // per-boid size spread + growing up
 let LIFE       = parseInt(document.getElementById('lifeSignsSlider').value)/100;               // life signs: the images act out the society (0 = off)
+let PULSE_DIR  = parseInt(document.getElementById('pulseDirSlider').value);               // a new couple's pulse: 1 = height, 2 = width, 3 = both
 let MONO_HEX   = parseInt(document.getElementById('lifeColorInput').value.slice(1),16);    // … and the one colour the old and the dying turn into
 let YOUNG_HEX  = parseInt(document.getElementById('youngColorInput').value.slice(1),16);   // the one colour of the young
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
@@ -3036,6 +3042,7 @@ wire('waterTintSlider','waterTintVal', v=>parseInt(v)/100, v=>parseInt(v)===0?'o
 for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSize_'+sp,'spSize_'+sp+'Val', v=>parseInt(v)/100, v=>v+'%', v=>{ _SPECIES_SIZE[sp]=v; });   // per-species adult size (runs only on input, so _SPECIES_SIZE further down is ready)
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
 wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
+wire('pulseDirSlider','pulseDirVal',   v=>parseInt(v), v=>['','height','width','both'][v], v=>{ PULSE_DIR=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
   MONO_HEX=parseInt(e.target.value.slice(1),16);
 });
@@ -3498,10 +3505,10 @@ return _mixHex(hex,_dim(col,Math.max((hex>>16)&255,(hex>>8)&255,hex&255)/255),mo
 }
 // Just born, and wearing its image from birth (an image picked up later fades in the ordinary way)
 function _lifeNewborn(b){ return b._life>0 && b.isChild && b.age<BIRTH_DURATION && b.age+(b._imgTimer||0)<BIRTH_DURATION+0.2; }
-// This frame's pose on top of the ordinary one: _lsK size factor, _lsX/_lsY offset (px), _lsR lean (rad). Drawing only:
+// This frame's pose on top of the ordinary one: _lsK size factor, _lsKX/_lsKY extra for width/height, _lsX/_lsY offset (px), _lsR lean (rad). Drawing only:
 // the physics and the depth layering never see it.
 function _lifePose(b, upright){
-if(!(b._life>0)){ b._lsK=1; b._lsX=b._lsY=b._lsR=0; return; }
+if(!(b._life>0)){ b._lsK=b._lsKX=b._lsKY=1; b._lsX=b._lsY=b._lsR=0; return; }
 const L=b._life;
 let dt=simClock-(b._lsT===undefined?simClock:b._lsT); b._lsT=simClock; if(dt<0||dt>0.25) dt=0;
 if(b._lsPh===undefined){ b._lsPh=Math.random()*6.2832; b._lsA=0; b._lsR=0; }
@@ -3521,7 +3528,8 @@ const inLove=!b.dying && simClock-b._bondT<1.8 && _lifeOld(b)<=0 && _lifeYoung(b
 if(inLove && (b._lsP||0)<0.05) b._lsPP=0;                     // a fresh start: partners beat together
 b._lsP=(b._lsP||0)+((inLove?1:0)-(b._lsP||0))*ease;
 b._lsPP=((b._lsPP||0)+6.2832*1.4*dt)%6.2832;
-k+=0.25*L*b._lsP*(0.5-0.5*Math.cos(b._lsPP));
+const beat=1+0.25*L*b._lsP*Math.sin(b._lsPP);                  // bigger and smaller, along the chosen side of the image
+b._lsKX=PULSE_DIR!==1 ? beat : 1; b._lsKY=PULSE_DIR!==2 ? beat : 1;
 // a birth: both parents swell for a moment, and the child grows out from between them
 b._lsB=(b._lsB||0)+((!b.dying && simClock-b._swellT<0.5 ? 1 : 0)-(b._lsB||0))*ease;
 k+=0.22*L*b._lsB;
@@ -7808,7 +7816,8 @@ else if(_mono>0) spr.tint=_lifeTint(spr.tint,_monoCol,_mono);
 // _bodyScale calibration × user image-scale slider (eased so size changes glide). A sprite scales
 // its own texture; a mesh is a UNIT square, so the texture's size has to go into its scale too.
 const _s0 = r/_bodyScale*_imgScaleShown, _s = _s0*boid._lsK;   // _lsK: the life signs' breathing (1 = none)
-if(_rip) spr.scale.set(_bt.width*_s*_flipX, _bt.height*_s); else spr.scale.set(_s*_flipX, _s);
+const _sx=_s*_flipX*boid._lsKX, _sy=_s*boid._lsKY;           // a new couple's pulse can go one way only
+if(_rip) spr.scale.set(_bt.width*_sx, _bt.height*_sy); else spr.scale.set(_sx, _sy);
 spr.zIndex=_zOrder++; // meshes are appended to the container wherever they are created, so depth order has to be explicit
 // true on-screen half-extent of THIS boid's image (px) — pool images can differ in
 // pixel size, so the depth layering measures each boid's real footprint, not a constant
