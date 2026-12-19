@@ -6710,12 +6710,8 @@ const scale=lifespanScale(boid.globalPressure);
 if(boid.age>=boid.maxLifespan || Math.random()<hazardRate(boid,scale)*dt) boid.dying=true;
 }
 
-function killBoid(boid){
-boid.alive=false;
-spawnDeathSplash(boid.x+(boid._lsX||0),boid.y+(boid._lsY||0),boid.hue,boid.sat,zScaleOf(boid));
-if(boid.diseased){ rHistory.push(boid.infectCount); if(rHistory.length>30) rHistory.shift(); }
-deathEvents.push(simClock);
-_sndEvent('death');
+// A boid is gone, however it died: its partner is free to bond again, and everything kept per pair is cleared
+function _releasePartner(boid){
 if(boid.partnerId!==null){
 const partner=boidMap.get(boid.partnerId);
 if(partner&&partner.alive){
@@ -6729,6 +6725,15 @@ clearPairChildren(boid.id,boid.partnerId);
 boid.partnerId=null;
 }
 for(const o of boids) clearPair(boid.id,o.id);
+}
+
+function killBoid(boid){
+boid.alive=false;
+spawnDeathSplash(boid.x+(boid._lsX||0),boid.y+(boid._lsY||0),boid.hue,boid.sat,zScaleOf(boid));
+if(boid.diseased){ rHistory.push(boid.infectCount); if(rHistory.length>30) rHistory.shift(); }
+deathEvents.push(simClock);
+_sndEvent('death');
+_releasePartner(boid);
 }
 
 // ── breeding ──────────────────────────────────────────────────────────────────
@@ -7167,7 +7172,7 @@ const edible = PREDATOR_DIET===1 || (PREDATOR_DIET===2 ? boidInPreferredFamily(b
 if(edible){
 // eat it
 b.alive=false;
-{ const w=b.partnerId!==null ? boidMap.get(b.partnerId) : undefined; if(w) w._mournT=simClock; }   // life signs: its partner mourns
+_releasePartner(b);                   // or its partner would stay bonded to a boid that no longer exists, for life
 spawnDeathSplash(b.x,b.y,b.hue,b.sat,zScaleOf(b));
 _sndEvent('kill'); // predator catch = thud + snare crack (natural/disease deaths stay 'death' = thud only)
 pred.lastEaten=simClock;
