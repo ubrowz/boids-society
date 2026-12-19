@@ -1706,6 +1706,11 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="fatalityVal">10%</span>
 <span id="fatalityEffVal" style="min-width:36px;font-size:9px;color:#ff6b6b;letter-spacing:0.5px;"></span>
 </div>
+<div class="ctrl-row">
+<label title="Lets illness start by itself: now and then one random healthy boid falls ill, on average this often. Works in the aquarium and in an exported file. Off = only when you click infect.">auto outbreak</label>
+<input type="range" id="outbreakSlider" min="0" max="20" value="0" step="1">
+<span class="ctrl-val" id="outbreakVal">off</span>
+</div>
 <div class="ctrl-row" style="gap:8px;">
 <label>outbreak</label>
 <button id="infectBtn" title="Infect a random boid" class="mini-btn">infect</button>
@@ -3175,6 +3180,7 @@ wire('divorceDistSlider',  'divorceDistVal',  v=>parseInt(v),   v=>v+' px', v=>{
 wire('bondRampSlider',     'bondRampVal',     v=>parseFloat(v), v=>parseFloat(v).toFixed(1)+'×', v=>{ BOND_TURN_RAMP=v; });
 wire('diseaseThreshSlider','diseaseThreshVal', v=>parseInt(v),   v=>v,      v=>{ DISEASE_THRESHOLD=v; });
 wire('diseaseDurSlider',   'diseaseDurVal',    v=>parseInt(v),   v=>v+' s', v=>{ DISEASE_DURATION=v; });
+wire('outbreakSlider',     'outbreakVal',      v=>parseInt(v),   v=>parseInt(v)===0?'off':'~'+Math.round(600/v)+' s', v=>{ OUTBREAKS=v; _autoDisTimer=_nextOutbreak(); });
 wire('fatalitySlider',     'fatalityVal',      v=>parseInt(v),   v=>v+'%',  v=>{ DISEASE_FATALITY=v/100; });
 wire('mutationSlider',     'mutationVal',      v=>parseInt(v),   v=>v+'%',  v=>{ MUTATION_RATE=v/100; });
 wire('familyPullSlider',   'familyPullVal',    v=>parseInt(v),   v=>v+'%',  v=>{ FAMILY_PULL=v/100; });
@@ -3339,7 +3345,9 @@ let FAMILY_PULL      = parseInt(document.getElementById('familyPullSlider').valu
 let N_PREDATORS      = parseInt(document.getElementById('predatorSlider').value);
 let FULL_DURATION    = parseInt(document.getElementById('fullDurSlider').value);
 let PREDATOR_DIET    = parseInt(document.getElementById('predatorDietSlider').value);
-let AUTO_DISEASE     = false;
+let KIOSK_RESTART    = false;    // an export starts over when everything is dead (set by its boot script)
+let OUTBREAKS        = parseInt(document.getElementById('outbreakSlider').value);   // spontaneous outbreaks per 10 minutes, 0 = none
+function _nextOutbreak(){ return OUTBREAKS>0 ? 600/OUTBREAKS*(0.5+Math.random()) : Infinity; }   // seconds, around the average
 // WATER LEVEL: how full the tank is, 1 = to the top of the screen (the room's top, PANEL_TILT) … 0.3. The water level
 // slider (or the tide server, from Tidewalk's steps) sets WATER_TARGET; WATER_LEVEL eases toward it and everything keeps
 // below the surface: fish, bubbles, food, visitors (_surfD gives the surface in the room frame's d, down from the centre)
@@ -3347,7 +3355,7 @@ let WATER_LEVEL = parseInt(document.getElementById('waterLevelSlider').value)/10
 function _surfD(F){ return -F.extD + 2*F.extD*(1-WATER_LEVEL); }
 function _wd(F, f){ const s=_surfD(F); return s + (f+1)/2*(F.extD-s); }   // a height in the tank (−1 top … 1 floor) → in the water column
 let _allDeadTimer    = 0;
-let _autoDisTimer    = 30 + Math.random()*60;
+let _autoDisTimer    = _nextOutbreak();
 const PREDATOR_RADIUS   = RADIUS * 0.7; // same size as a single boid
 const PREDATOR_SENSE    = 200; // sensing radius — only pursues boids within this range
 const STARVATION_TIME   = 45; // seconds hungry with no prey before dying
@@ -9294,13 +9302,15 @@ updateDivorce(dt);
 updateImmigration(dt);
 updateFamilyCycle(dt);
 updateDiseaseCollisions();
-if(AUTO_DISEASE){
+if(OUTBREAKS>0){
 _autoDisTimer-=dt;
 if(_autoDisTimer<=0){
-_autoDisTimer=30+Math.random()*60;
+_autoDisTimer=_nextOutbreak();
 const candidates=boids.filter(b=>b.alive&&!b.dying&&!b.diseased&&!b.immune);
 if(candidates.length>0) infectBoid(candidates[Math.floor(Math.random()*candidates.length)]);
 }
+}
+if(KIOSK_RESTART){
 // kickstart: if everything is dead, restart after a brief pause
 if(boids.length===0 && predators.every(p=>!p.alive)){
 _allDeadTimer+=dt;
@@ -9509,7 +9519,7 @@ HUNT_MODE         = '${HUNT_MODE}';
   }
 }
 BG_COLOR          = '${BG_COLOR}';
-AUTO_DISEASE      = ${runMode==='standalone'}; // kiosk exports self-seed disease; the tank is dashboard-driven
+KIOSK_RESTART     = ${runMode==='standalone'}; // a kiosk starts over when everything is dead; the tank is dashboard-driven
 resize = function(){
   canvas.width  = window.innerWidth;
   canvas.height = window.innerHeight;
