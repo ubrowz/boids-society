@@ -1774,7 +1774,7 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: the young are one colour (the first picker) and small, and get their own colours by the time they are fertile; the old turn another colour (the second picker) and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: the young are one colour (the first picker) and small, and get their own colours by the time they are fertile; the old turn another colour (the second picker) and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
 <input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
 <input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
@@ -3512,22 +3512,28 @@ if(mate && mate._lsPh!==undefined) b._lsPh+=Math.sin(mate._lsPh-b._lsPh)*1.2*dt;
 b._lsPh%=6.2832;
 const want=b.dying ? 0 : isFertile(b) ? 1 : mate ? 0.5 : 0;
 b._lsA=(b._lsA||0)+(want-(b._lsA||0))*Math.min(1,dt*1.5);
-let k=1+0.07*L*b._lsA*Math.sin(b._lsPh), up=0;
-// falling in love: two hops, the second one lower
-const t=b._bondT!==undefined && mate ? (simClock-b._bondT)/0.9 : 1;
-if(t>=0 && t<1) up=Math.abs(Math.sin(6.2832*t))*(1-0.6*t)*L*Math.max(8,0.35*(b._visR||RADIUS));
+let k=1+0.07*L*b._lsA*Math.sin(b._lsPh), sink=0;
+// The two events below each have a LEVEL that eases up and down, never a curve played from the start: births can follow
+// each other faster than one swell lasts, and a bond can break halfway, and restarting or cutting a curve is a jerk.
+const ease=1-Math.exp(-5*dt);
+// falling in love: both pulsate, about three beats. Adults only (neither young nor old), so it reads as one thing
+const inLove=!b.dying && simClock-b._bondT<1.8 && _lifeOld(b)<=0 && _lifeYoung(b)<=0;   // no bond yet: undefined → false
+if(inLove && (b._lsP||0)<0.05) b._lsPP=0;                     // a fresh start: partners beat together
+b._lsP=(b._lsP||0)+((inLove?1:0)-(b._lsP||0))*ease;
+b._lsPP=((b._lsPP||0)+6.2832*1.4*dt)%6.2832;
+k+=0.25*L*b._lsP*(0.5-0.5*Math.cos(b._lsPP));
 // a birth: both parents swell for a moment, and the child grows out from between them
-const ts=b._swellT!==undefined ? (simClock-b._swellT)/1.2 : 1;
-if(ts>=0 && ts<1) k*=1+0.22*L*Math.sin(Math.PI*ts);
+b._lsB=(b._lsB||0)+((!b.dying && simClock-b._swellT<0.5 ? 1 : 0)-(b._lsB||0))*ease;
+k+=0.22*L*b._lsB;
 if(_lifeNewborn(b)){ const q=Math.min(1,b.age/1.6)-1; k*=Math.max(0.05,1+2.2*q*q*q+1.2*q*q); }   // from nothing, a little past its size, and back
 // death: shrinks and sinks while it fades
-if(b.dying){ const d=Math.min(1,b.fadeTimer/FADE_DURATION); k*=1-0.5*L*d*d; up-=1.2*L*d*d*Math.max(RADIUS,b._visR||RADIUS); }
-// up, right and down are the room's: the panel may hang rotated
+if(b.dying){ const d=Math.min(1,b.fadeTimer/FADE_DURATION); k*=1-0.5*L*d*d; sink=1.2*L*d*d*Math.max(RADIUS,b._visR||RADIUS); }
+// right and down are the room's: the panel may hang rotated
 const ct=Math.cos(PANEL_TILT), st=Math.sin(PANEL_TILT);
 let lean=0;
 if(mate && upright){ const dx=mate.x-b.x, dy=mate.y-b.y; lean=0.16*L*(dx*ct+dy*st)/Math.max(40,Math.hypot(dx,dy)); }
 b._lsR+=(lean-b._lsR)*Math.min(1,dt*3);
-b._lsK=k; b._lsX=up*st; b._lsY=-up*ct;
+b._lsK=k; b._lsX=-sink*st; b._lsY=sink*ct;
 }
 // A fish hatches small and grows like a real one (von Bertalanffy: fast when young, slowing toward full size), on the
 // same clock as its life: it starts at FISH_BORN of adult length and reaches 95% by S.grow of its lifespan (clownfish
