@@ -1774,7 +1774,7 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: the young are one colour and small, and get their own colours by the time they are fertile; the old turn another colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. The ill shiver and flush in a third colour. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: the young are one colour and small, and get their own colours by the time they are fertile; the old turn another colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. The ill shiver and flush in a third colour. At a divorce the bond line stretches thin and snaps. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeSignsVal">off</span>
 </div>
@@ -6875,6 +6875,7 @@ const dx=partner.x-boid.x, dy=partner.y-boid.y;
 const tornApart = (dx*dx+dy*dy) > B2;                                // limit B
 if(tornApart || (DIVORCE_RATE>0 && Math.random() < DIVORCE_RATE*dt)){
 // split the pair
+if(boid._life>0 && partner._life>0) _splitLines.push({a:boid,b:partner,t:simClock});
 clearPairChildren(boid.id, partner.id);
 clearPair(boid.id, partner.id);
 boid.partnerId = null;
@@ -7468,9 +7469,32 @@ function _dim(hex,k){
   return (((r*k)|0)<<16)|(((g*k)|0)<<8)|((b*k)|0);
 }
 
+// Life signs: the line of a couple that divorces (event fx bonds or all). It thins out and turns brighter, then snaps in the
+// middle, and each half springs back to its own image.
+let _splitLines=[];
+function _drawSplitLines(g){
+for(let i=_splitLines.length-1;i>=0;i--){
+  const {a,b,t}=_splitLines[i], u=(simClock-t)/1.1;
+  if(u>=1 || u<0 || !a.alive || !b.alive || a.partnerId===b.id || a._life<=0 || b._life<=0){ _splitLines.splice(i,1); continue; }
+  const ax=(a._drawX!==undefined?a._drawX:a.x)+(a._lsX||0), ay=(a._drawY!==undefined?a._drawY:a.y)+(a._lsY||0);
+  const bx=(b._drawX!==undefined?b._drawX:b.x)+(b._lsX||0), by=(b._drawY!==undefined?b._drawY:b.y)+(b._lsY||0);
+  const z=(zScaleOf(a)+zScaleOf(b))/2, S=0.55;                 // S: the moment it snaps
+  if(u<S){
+    const q=u/S;
+    g.lineStyle((2.2-1.4*q)*z, 0xffffff, 0.60+0.40*q);
+    g.moveTo(ax,ay); g.lineTo(bx,by);
+  } else {
+    const q=(u-S)/(1-S), len=0.5*(1-q)*(1-q);                  // quickly at first, like a rubber band
+    g.lineStyle(3*z, 0xffffff, 1-0.5*q);
+    g.moveTo(ax,ay); g.lineTo(ax+(bx-ax)*len, ay+(by-ay)*len);
+    g.moveTo(bx,by); g.lineTo(bx+(ax-bx)*len, by+(ay-by)*len);
+  }
+}
+}
 function drawBondLines(){
 const g=_gfx.bondLines; g.clear();
-if(!SHOW_BONDS) return; // hidden only in event-fx mode "off"
+if(!SHOW_BONDS){ _splitLines.length=0; return; } // hidden only in event-fx mode "off"
+if(_splitLines.length) _drawSplitLines(g);
 const drawn=new Set();
 for(const boid of boids){
 if(!boid.alive||boid.partnerId===null) continue;
@@ -8199,7 +8223,7 @@ app.renderer.render(app.stage);
 
 function startSim(){
 if(_idleText) _idleText.visible=false;
-nextId=0; boids=[]; predators=[]; deathSplashes=[];
+nextId=0; boids=[]; predators=[]; deathSplashes=[]; _splitLines=[];
 preferredFamilyIdx=0; preferredFamily=COLOR_FAMILY_CYCLE[0]; familyConvergedTimer=0;
 hits.clear(); cooldown.clear(); pairChildren.clear(); spawnFlashPairs.clear(); diseaseCooldown.clear(); birthRings=[];
 smoothPressure=0.5; smoothGlobalPressure=0.0; lastTime=null; immigrationTimer=10;
