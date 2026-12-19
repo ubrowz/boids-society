@@ -1743,6 +1743,26 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 </section>
 
 <section class="panel">
+<h2>Life signs show</h2>
+<div class="ctrl-row">
+<label title="How long the images show their lives: life signs at the value of its own slider, and bond lines. Then quiet again, and so on for ever. Off = no show: life signs and event fx do what their own controls say.">life</label>
+<input type="range" id="showLifeSlider" min="0" max="11" value="0" step="1">
+<span class="ctrl-val" id="showLifeVal">off</span>
+</div>
+<div class="ctrl-row">
+<label title="How long the tank runs without life signs and without event fx. The show starts with this.">quiet</label>
+<input type="range" id="showQuietSlider" min="1" max="11" value="5" step="1">
+<span class="ctrl-val" id="showQuietVal">5 min</span>
+</div>
+<div class="ctrl-row">
+<label title="How gradually the life signs and bond lines come and go (part of the time above). 0 = at once.">transition</label>
+<input type="range" id="showFadeSlider" min="0" max="20" value="5" step="1">
+<span class="ctrl-val" id="showFadeVal">5 s</span>
+</div>
+<div class="mini-note">Alternates quiet and life for ever, also in an export. Set <b>life signs</b> (Appearance) to the strength you want, e.g. 100%. While the show runs it decides event fx: off when quiet, bonds in the life part.</div>
+</section>
+
+<section class="panel">
 <h2>Appearance</h2>
 <div class="ctrl-row" style="gap:8px;">
 <label>colour</label>
@@ -2730,6 +2750,30 @@ bondLinesBtn.addEventListener('click', () => {
   _applyEventFx();
 });
 
+// ── life signs show ──────────────────────────────────────────────────────────
+// Alternates for ever: quiet (no life signs, no event fx) → life (life signs at their slider's value, bond lines) → quiet …
+// _showK is how much of it is showing (0..1) and multiplies the life signs and the bond lines, so they come and go
+// gradually. Without a show it is 1, and the ordinary controls decide. Runs on the simulation's time, in exports too.
+const _SHOW_MINS=[0,0.5,1,2,3,5,10,15,20,30,45,60];            // what the two time sliders' steps stand for, in minutes
+function _showFmt(i){ const m=_SHOW_MINS[i]; return !m ? 'off' : m<1 ? m*60+' s' : m+' min'; }
+let SHOW_LIFE  = _SHOW_MINS[parseInt(document.getElementById('showLifeSlider').value)]*60;    // seconds, 0 = no show
+let SHOW_QUIET = _SHOW_MINS[parseInt(document.getElementById('showQuietSlider').value)]*60;
+let SHOW_FADE  = parseInt(document.getElementById('showFadeSlider').value);
+let _showOn=SHOW_LIFE>0, _showAlive=false, _showT=0, _showLin=_showOn?0:1, _showK=_showLin;
+function _showStep(dt){
+if((SHOW_LIFE>0)!==_showOn){                                   // switched on or off: a show starts with the quiet part
+  _showOn=!_showOn; _showAlive=false; _showT=0;
+  if(!_showOn){ _showLin=_showK=1; _applyEventFx(); }
+}
+if(!_showOn) return;
+_showT+=dt;
+if(_showT>=(_showAlive ? SHOW_LIFE : SHOW_QUIET)){ _showAlive=!_showAlive; _showT=0; }
+const step=SHOW_FADE>0 ? dt/SHOW_FADE : 1;
+_showLin=Math.max(0,Math.min(1,_showLin+(_showAlive ? step : -step)));
+_showK=_showLin*_showLin*(3-2*_showLin);
+SHOW_BONDS=_showK>0; SHOW_EVENTS=false;                        // in place of the event fx button
+}
+
 // ── hunt mode toggle ──────────────────────────────────────────────────────────
 let HUNT_MODE = 'bump'; // 'bump' | 'lock'
 document.getElementById('huntModeBtn').addEventListener('click', () => {
@@ -3055,6 +3099,9 @@ for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSiz
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
 wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 wire('pulseDirSlider','pulseDirVal',   v=>parseInt(v), v=>['','height','width','both'][v], v=>{ PULSE_DIR=v; });
+wire('showLifeSlider','showLifeVal',   v=>parseInt(v), _showFmt, v=>{ SHOW_LIFE=_SHOW_MINS[v]*60; });
+wire('showQuietSlider','showQuietVal', v=>parseInt(v), _showFmt, v=>{ SHOW_QUIET=_SHOW_MINS[v]*60; });
+wire('showFadeSlider','showFadeVal',   v=>parseInt(v), v=>v+' s', v=>{ SHOW_FADE=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
   MONO_HEX=parseInt(e.target.value.slice(1),16);
 });
@@ -3549,7 +3596,7 @@ b._lsKX=PULSE_DIR!==1 ? beat : 1; b._lsKY=PULSE_DIR!==2 ? beat : 1;
 // a birth: both parents swell for a moment, and the child grows out from between them
 b._lsB=(b._lsB||0)+((!b.dying && simClock-b._swellT<0.5 ? 1 : 0)-(b._lsB||0))*ease;
 k+=0.22*L*b._lsB;
-if(_lifeNewborn(b)){ const q=Math.min(1,b.age/1.6)-1; k*=Math.max(0.05,1+2.2*q*q*q+1.2*q*q); }   // from nothing, a little past its size, and back
+if(_lifeNewborn(b)){ const q=Math.min(1,b.age/1.6)-1; k*=Math.max(0.05,1+L*(2.2*q*q*q+1.2*q*q)); }   // from nothing, a little past its size, and back
 // illness: every 1.6 s a flush of colour, and a shiver that comes and goes with it. Recovery eases both away
 b._lsQ=(b._lsQ||0)+((b.diseased && !b.dying ? 1 : 0)-(b._lsQ||0))*(1-Math.exp(-2.5*dt));
 if(b._lsQ<0.02) b._lsQP=0;
@@ -6049,10 +6096,10 @@ function _deathAlpha(b){ return (b.dying && !b._fish) ? 1-(b.fadeTimer/FADE_DURA
 function _fadeInAlpha(t){ const p=1-t/BIRTH_DURATION; return p<=0 ? 0 : Math.pow(p,2.2); } // 0 → 1 over BIRTH_DURATION
 function _birthAlpha(boid){
 if(boid._noFade) return 1;           // a fish arrives by swimming up into view (_fishArrive), not by fading in
-if(_lifeNewborn(boid)) return Math.min(1,boid.age/0.3);   // life signs: it arrives by growing, not by fading in
 let a=1;
 if(boid.birthTimer>0) a=_fadeInAlpha(boid.birthTimer);
 if(boid._imgTimer>0)  a=Math.min(a,_fadeInAlpha(boid._imgTimer)); // arriving by acquiring an image
+if(_lifeNewborn(boid)) a+=(Math.min(1,boid.age/0.3)-a)*boid._life;   // life signs: it arrives by growing, not by fading in
 return a;
 }
 function isFertile(boid){
@@ -7502,7 +7549,7 @@ if(!s){ s=new PIXI.Sprite(PIXI.Texture.WHITE); s.anchor.set(0,0.5); _gfx.bodySpr
 _bondUsed++;
 s.x=x0; s.y=y0; s.rotation=Math.atan2(y1-y0,x1-x0);
 s.width=Math.hypot(x1-x0,y1-y0); s.height=w;
-s.alpha=Math.max(0,Math.min(1,alpha)); s.zIndex=z; s.visible=true;
+s.alpha=Math.max(0,Math.min(1,alpha))*_showK; s.zIndex=z; s.visible=true;
 }
 function _bondZ(a,b){ return Math.max(a._zi,b._zi)+0.25; }       // the overlay image sits at a half
 // Life signs: the line of a couple that divorces (event fx bonds or all). It thins out and turns brighter, then snaps in the
@@ -7706,7 +7753,7 @@ if(_pool.length){
 // drawn — leaving a tank of only those photographs. Upload ordinary images alongside and everyone
 // is clothed again, so this only bites in the case it is meant for.
 if(_bt===undefined) return;
-if(LIFE>0 && _bt!==_defaultTex && (!SIDE_VIEW || _forceUpright || UPRIGHT_SPRITE)) boid._life=LIFE;
+if(LIFE*_showK>0 && _bt!==_defaultTex && (!SIDE_VIEW || _forceUpright || UPRIGHT_SPRITE)) boid._life=LIFE*_showK;
 let alpha=_birthAlpha(boid);
 if(boid.dying) alpha=_deathAlpha(boid);
 alpha=Math.max(0,Math.min(1,alpha));
@@ -9186,6 +9233,7 @@ if(lastTime!==null && ts-lastTime < FRAME_MIN_MS-2) return;
 const dt=lastTime===null?0:Math.min((ts-lastTime)/1000,0.1);
 lastTime=ts;
 simClock+=dt;
+_showStep(dt);
 if(++_sndTick>=6){ _sndTick=0; _sndUpdate(); } // sonification mappings at ~5 Hz
 _sndPredSchedule(); // predator ostinato needs per-frame look-ahead scheduling for a steady beat
 _sndLeadSchedule(); // generative Bach-arpeggio lead — same per-frame look-ahead scheduling
