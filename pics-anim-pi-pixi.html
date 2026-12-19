@@ -3475,8 +3475,8 @@ return (1+0.50*SIZE_VAR*b._sizeR)*(1-Math.max(0.40*SIZE_VAR,0.55*life)*(1-g));  
 // ── life signs ───────────────────────────────────────────────────────────────
 // The images themselves show what happens in the society. b._life is LIFE for a boid wearing an uploaded image and 0
 // for everyone else (set in drawBoid each frame): the side-view fish have their own growth and death.
-// How old it looks: 0 until 60% of its lifespan, 1 at the end.
-function _lifeOld(b){ return Math.max(0,Math.min(1,((b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60)-0.60)/0.40)); }
+// How old it looks: 0 until 80% of its lifespan, 1 at the end.
+function _lifeOld(b){ return Math.max(0,Math.min(1,((b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60)-0.80)/0.20)); }
 // How far it still has the one colour of the young (0..1): all of it for the first 8% of its lifespan, none from 20%, which
 // is when it becomes fertile. Size alone doesn't show who is young: sizes differ anyway, and depth shrinks them too.
 function _lifeYoung(b){
@@ -3484,7 +3484,7 @@ if(!(b._life>0)) return 0;
 const t=Math.max(0,Math.min(1,(0.20-(b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60))/0.12));
 return t*t*(3-2*t)*Math.min(1,1.5*b._life);
 }
-// How far it has turned into the one colour of age (0..1): complete at 80% of its lifespan, so an image is clearly young
+// How far it has turned into the one colour of age (0..1): from 80% of its lifespan, complete at 90%, so an image is clearly young
 // or clearly old (grey and half-drained colours don't read on an LED panel). The dying turn quickly, whatever their age.
 function _lifeMono(b){
 if(!(b._life>0)) return 0;
