@@ -1774,11 +1774,15 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: the young are one colour (the first picker) and small, and get their own colours by the time they are fertile; the old turn another colour (the second picker) and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
-<input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
-<input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
+<label title="Lets the images act out the society: the young are one colour and small, and get their own colours by the time they are fertile; the old turn another colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple of adults pulsates while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. The ill shiver and flush in a third colour. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeSignsVal">off</span>
+</div>
+<div class="ctrl-row">
+<label title="The colours the images take on with life signs: the young, the old and dying, and the ill. Pick clear, strong ones for an LED panel.">life colours</label>
+<input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">young</span>
+<input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">old</span>
+<input type="color" id="illColorInput" value="#ffd000" title="The colour the ill flush in" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">ill</span>
 </div>
 <div class="ctrl-row">
 <label title="Which way a new couple pulsates (life signs): the images stretch and shrink in height only, in width only, or in both. For images that turn with their movement, width is the length of the body.">pulse</label>
@@ -2560,6 +2564,7 @@ let LIFE       = parseInt(document.getElementById('lifeSignsSlider').value)/100;
 let PULSE_DIR  = parseInt(document.getElementById('pulseDirSlider').value);               // a new couple's pulse: 1 = height, 2 = width, 3 = both
 let MONO_HEX   = parseInt(document.getElementById('lifeColorInput').value.slice(1),16);    // … and the one colour the old and the dying turn into
 let YOUNG_HEX  = parseInt(document.getElementById('youngColorInput').value.slice(1),16);   // the one colour of the young
+let ILL_HEX    = parseInt(document.getElementById('illColorInput').value.slice(1),16);     // the one the ill flush in
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
 let DEPTH_HAZE = parseInt(document.getElementById('depthHazeSlider').value)/100; // fraction of saturation lost by the furthest rank
 let SWIM_AMT  = Math.pow(parseInt(document.getElementById('swimSlider').value)/100, 2)*0.16; // lateral tail swing, fraction of body length (0 = off). Quadratic: the low end is where 'a minimal wave' lives
@@ -3049,6 +3054,9 @@ document.getElementById('lifeColorInput').addEventListener('input', e=>{
 document.getElementById('youngColorInput').addEventListener('input', e=>{
   YOUNG_HEX=parseInt(e.target.value.slice(1),16);
 });
+document.getElementById('illColorInput').addEventListener('input', e=>{
+  ILL_HEX=parseInt(e.target.value.slice(1),16);
+});
 document.getElementById('waterColorInput').addEventListener('input', e=>{
   WATER_HEX=parseInt(e.target.value.slice(1),16); _WATER_RGB[0]=((WATER_HEX>>16)&255)/255; _WATER_RGB[1]=((WATER_HEX>>8)&255)/255; _WATER_RGB[2]=(WATER_HEX&255)/255;
   // the water IS the tank: the background takes the water colour too, so far boids sink into the water they swim in
@@ -3505,10 +3513,10 @@ return _mixHex(hex,_dim(col,Math.max((hex>>16)&255,(hex>>8)&255,hex&255)/255),mo
 }
 // Just born, and wearing its image from birth (an image picked up later fades in the ordinary way)
 function _lifeNewborn(b){ return b._life>0 && b.isChild && b.age<BIRTH_DURATION && b.age+(b._imgTimer||0)<BIRTH_DURATION+0.2; }
-// This frame's pose on top of the ordinary one: _lsK size factor, _lsKX/_lsKY extra for width/height, _lsX/_lsY offset (px), _lsR lean (rad). Drawing only:
+// This frame's pose on top of the ordinary one: _lsK size factor, _lsKX/_lsKY extra for width/height, _lsX/_lsY offset (px), _lsR lean (rad), _lsW shiver (rad), _lsI the flush of illness (0..1). Drawing only:
 // the physics and the depth layering never see it.
 function _lifePose(b, upright){
-if(!(b._life>0)){ b._lsK=b._lsKX=b._lsKY=1; b._lsX=b._lsY=b._lsR=0; return; }
+if(!(b._life>0)){ b._lsK=b._lsKX=b._lsKY=1; b._lsX=b._lsY=b._lsR=b._lsW=b._lsI=0; return; }
 const L=b._life;
 let dt=simClock-(b._lsT===undefined?simClock:b._lsT); b._lsT=simClock; if(dt<0||dt>0.25) dt=0;
 if(b._lsPh===undefined){ b._lsPh=Math.random()*6.2832; b._lsA=0; b._lsR=0; }
@@ -3534,6 +3542,14 @@ b._lsKX=PULSE_DIR!==1 ? beat : 1; b._lsKY=PULSE_DIR!==2 ? beat : 1;
 b._lsB=(b._lsB||0)+((!b.dying && simClock-b._swellT<0.5 ? 1 : 0)-(b._lsB||0))*ease;
 k+=0.22*L*b._lsB;
 if(_lifeNewborn(b)){ const q=Math.min(1,b.age/1.6)-1; k*=Math.max(0.05,1+2.2*q*q*q+1.2*q*q); }   // from nothing, a little past its size, and back
+// illness: every 1.6 s a flush of colour, and a shiver that comes and goes with it. Recovery eases both away
+b._lsQ=(b._lsQ||0)+((b.diseased && !b.dying ? 1 : 0)-(b._lsQ||0))*(1-Math.exp(-2.5*dt));
+if(b._lsQ<0.02) b._lsQP=0;
+b._lsQP=((b._lsQP||0)+6.2832*dt/1.6)%6.2832;
+const flush=0.5-0.5*Math.cos(b._lsQP);
+b._lsI=b._lsQ*(0.25+0.75*flush)*Math.min(1,1.5*L);
+b._lsWP=((b._lsWP||0)+6.2832*4*dt)%6.2832;                      // 4 Hz: seven frames a swing, so it shivers instead of jerking
+b._lsW=0.09*L*b._lsQ*flush*Math.sin(b._lsWP);
 // death: shrinks and sinks while it fades
 if(b.dying){ const d=Math.min(1,b.fadeTimer/FADE_DURATION); k*=1-0.5*L*d*d; sink=1.2*L*d*d*Math.max(RADIUS,b._visR||RADIUS); }
 // right and down are the room's: the panel may hang rotated
@@ -7763,8 +7779,10 @@ if(_swimOn){
 // mesh (deformable) when: its own cloth ripple is on and it's upright, OR a background pond is live
 // (then any uploaded-image boid gets a mesh so the rings can flex + shade it — see _rippleUpdate),
 // OR it is swimming, OR it is turning monochrome (life signs), which a sprite can't do.
-const _aged=_lifeMono(boid), _mono=Math.max(_aged,_lifeYoung(boid));
-const _monoCol = _aged<=0 ? YOUNG_HEX : _aged>=_mono ? MONO_HEX : _mixHex(YOUNG_HEX,MONO_HEX,_aged/_mono);   // only one that dies young has both: it goes from the one to the other
+const _aged=_lifeMono(boid), _mono0=Math.max(_aged,_lifeYoung(boid)), _ill=boid._lsI;
+const _mono=1-(1-_mono0)*(1-_ill);                           // the flush of illness comes over whatever colour it has
+const _ageCol = _aged<=0 ? YOUNG_HEX : _aged>=_mono0 ? MONO_HEX : _mixHex(YOUNG_HEX,MONO_HEX,_aged/_mono0);   // only one that dies young has both: it goes from the one to the other
+const _monoCol = _ill>0 ? _mixHex(_ageCol,ILL_HEX,_ill/_mono) : _ageCol;
 const _pecOn = _swimOn && _sideOn && _entry && _entry.nofin && _entry.pec && _entry.nofin.baseTexture.valid && _entry.pec.baseTexture.valid;
 if(_bt && _bt!==_defaultTex && _bt.width>0 &&
    ((RIPPLE_AMT>0 && (_forceUpright || UPRIGHT_SPRITE)) || _pondActive || _swimOn || _mono>0))
@@ -7792,7 +7810,7 @@ if(_rip){
 }
 spr.visible=true;
 spr.x=bx; spr.y=by;
-spr.rotation = _sideOn ? _sideRot : ((_forceUpright || UPRIGHT_SPRITE) ? PANEL_TILT+boid._lsR : boid._drawAngle); // upright means upright IN THE ROOM, so it follows the panel's tilt
+spr.rotation = _sideOn ? _sideRot : ((_forceUpright || UPRIGHT_SPRITE) ? PANEL_TILT+boid._lsR : boid._drawAngle)+boid._lsW; // upright means upright IN THE ROOM, so it follows the panel's tilt
 spr.tint=_drawHex(boid, SHOW_COLOR ? SPRITE_L : 100-DEPTH_LIGHT); // greyscale: anchored so the FRONT lands on white — see _depthL
 if(_pa && !_rip && _pa.dark>0 && BG_RIPPLE_SHADE>0) spr.tint=_dim(spr.tint, 1-Math.min(0.95, _pa.dark*BG_RIPPLE_SHADE)); // non-mesh boids: uniform pond dim (mesh boids get a proper gradient in-shader)
 spr.alpha=baseAlpha;
