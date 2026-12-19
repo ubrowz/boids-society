@@ -1774,7 +1774,8 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: newborns start small and grow up, the old turn one colour (pick it here; ice blue stands out from skin and stays bright on an LED panel) and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: the young are one colour (the first picker) and small, and get their own colours by the time they are fertile; the old turn another colour (the second picker) and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead turn that colour too, shrink and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
 <input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into" style="width:30px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;">
 <input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeSignsVal">off</span>
@@ -2552,7 +2553,7 @@ let WATER_TINT = parseInt(document.getElementById('waterTintSlider').value)/100;
 let SIZE_VAR   = parseInt(document.getElementById('sizeVarSlider').value)/100;            // per-boid size spread + growing up
 let LIFE       = parseInt(document.getElementById('lifeSignsSlider').value)/100;               // life signs: the images act out the society (0 = off)
 let MONO_HEX   = parseInt(document.getElementById('lifeColorInput').value.slice(1),16);    // … and the one colour the old and the dying turn into
-const _MONO_RGB = new Float32Array([((MONO_HEX>>16)&255)/255, ((MONO_HEX>>8)&255)/255, (MONO_HEX&255)/255]);
+let YOUNG_HEX  = parseInt(document.getElementById('youngColorInput').value.slice(1),16);   // the one colour of the young
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
 let DEPTH_HAZE = parseInt(document.getElementById('depthHazeSlider').value)/100; // fraction of saturation lost by the furthest rank
 let SWIM_AMT  = Math.pow(parseInt(document.getElementById('swimSlider').value)/100, 2)*0.16; // lateral tail swing, fraction of body length (0 = off). Quadratic: the low end is where 'a minimal wave' lives
@@ -3036,7 +3037,10 @@ for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSiz
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
 wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
-  MONO_HEX=parseInt(e.target.value.slice(1),16); _MONO_RGB[0]=((MONO_HEX>>16)&255)/255; _MONO_RGB[1]=((MONO_HEX>>8)&255)/255; _MONO_RGB[2]=(MONO_HEX&255)/255;
+  MONO_HEX=parseInt(e.target.value.slice(1),16);
+});
+document.getElementById('youngColorInput').addEventListener('input', e=>{
+  YOUNG_HEX=parseInt(e.target.value.slice(1),16);
 });
 document.getElementById('waterColorInput').addEventListener('input', e=>{
   WATER_HEX=parseInt(e.target.value.slice(1),16); _WATER_RGB[0]=((WATER_HEX>>16)&255)/255; _WATER_RGB[1]=((WATER_HEX>>8)&255)/255; _WATER_RGB[2]=(WATER_HEX&255)/255;
@@ -3473,6 +3477,13 @@ return (1+0.50*SIZE_VAR*b._sizeR)*(1-Math.max(0.40*SIZE_VAR,0.55*life)*(1-g));  
 // for everyone else (set in drawBoid each frame): the side-view fish have their own growth and death.
 // How old it looks: 0 until 60% of its lifespan, 1 at the end.
 function _lifeOld(b){ return Math.max(0,Math.min(1,((b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60)-0.60)/0.40)); }
+// How far it still has the one colour of the young (0..1): all of it for the first 8% of its lifespan, none from 20%, which
+// is when it becomes fertile. Size alone doesn't show who is young: sizes differ anyway, and depth shrinks them too.
+function _lifeYoung(b){
+if(!(b._life>0)) return 0;
+const t=Math.max(0,Math.min(1,(0.20-(b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60))/0.12));
+return t*t*(3-2*t)*Math.min(1,1.5*b._life);
+}
 // How far it has turned into the one colour of age (0..1): complete at 80% of its lifespan, so an image is clearly young
 // or clearly old (grey and half-drained colours don't read on an LED panel). The dying turn quickly, whatever their age.
 function _lifeMono(b){
@@ -3482,8 +3493,8 @@ if(b.dying) t=Math.max(t,Math.min(1,3*b.fadeTimer/FADE_DURATION));
 return t*Math.min(1,1.5*b._life);
 }
 // For a plain sprite, which can only multiply (the mesh pool is full): the colour at the tint's own brightness
-function _lifeTint(hex, mono){
-return _mixHex(hex,_dim(MONO_HEX,Math.max((hex>>16)&255,(hex>>8)&255,hex&255)/255),mono);
+function _lifeTint(hex, col, mono){
+return _mixHex(hex,_dim(col,Math.max((hex>>16)&255,(hex>>8)&255,hex&255)/255),mono);
 }
 // Just born, and wearing its image from birth (an image picked up later fades in the ordinary way)
 function _lifeNewborn(b){ return b._life>0 && b.isChild && b.age<BIRTH_DURATION && b.age+(b._imgTimer||0)<BIRTH_DURATION+0.2; }
@@ -3907,7 +3918,7 @@ if(_rippleUsed>=_rippleMeshes.length){
   // and the meshes each carry their own draw call already, which is the cost this look pays.
   const m=new PIXI.Mesh(_rippleGeom, new PIXI.MeshMaterial(tex, { program:_rippleProgram,
     uniforms:{ uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-               uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:_MONO_RGB, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+               uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:new Float32Array(3), uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) } }));
                // uStyle 0 = own cloth ripple; flips to 2 (rides the background pond) in _rippleUpdate when a pond is live
@@ -5621,7 +5632,7 @@ if(app){ // RUN_MODE!=='dash'
     _bgMesh = new PIXI.Mesh(_bgGeom, new PIXI.MeshMaterial(PIXI.Texture.EMPTY, {
       program: _rippleProgram,
       uniforms: { uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:_MONO_RGB, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:new Float32Array(3), uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                   uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                   uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) }
     }));
@@ -5636,7 +5647,7 @@ if(app){ // RUN_MODE!=='dash'
     _bgOverlayMesh = new PIXI.Mesh(_ovGeom, new PIXI.MeshMaterial(PIXI.Texture.EMPTY, {
       program: _rippleProgram,
       uniforms: { uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:_MONO_RGB, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uMono:new Float32Array(3), uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                   uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                   uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) }
     }));
@@ -7738,7 +7749,8 @@ if(_swimOn){
 // mesh (deformable) when: its own cloth ripple is on and it's upright, OR a background pond is live
 // (then any uploaded-image boid gets a mesh so the rings can flex + shade it — see _rippleUpdate),
 // OR it is swimming, OR it is turning monochrome (life signs), which a sprite can't do.
-const _mono=_lifeMono(boid);
+const _aged=_lifeMono(boid), _mono=Math.max(_aged,_lifeYoung(boid));
+const _monoCol = _aged<=0 ? YOUNG_HEX : _aged>=_mono ? MONO_HEX : _mixHex(YOUNG_HEX,MONO_HEX,_aged/_mono);   // only one that dies young has both: it goes from the one to the other
 const _pecOn = _swimOn && _sideOn && _entry && _entry.nofin && _entry.pec && _entry.nofin.baseTexture.valid && _entry.pec.baseTexture.valid;
 if(_bt && _bt!==_defaultTex && _bt.width>0 &&
    ((RIPPLE_AMT>0 && (_forceUpright || UPRIGHT_SPRITE)) || _pondActive || _swimOn || _mono>0))
@@ -7783,9 +7795,10 @@ if(_entry && _entry.natural){
          spr.tint=_mixHex(_koiGrey, (Math.round(255*g*_WATER_RGB[0]/wm)<<16)|(Math.round(255*g*_WATER_RGB[1]/wm)<<8)|Math.round(255*g*_WATER_RGB[2]/wm), _wf); }
 }
 if(_rip){ const _u=spr.shader.uniforms; _u.uWater=_WATER_RGB; _u.uWaterF=(_entry && _entry.natural) ? _wf : 0; }   // other images already got the water via _drawHex
-// life signs: the old and the dying turn one colour
-if(_rip) spr.shader.uniforms.uFade=_mono;                    // always set: the meshes are pooled
-else if(_mono>0) spr.tint=_lifeTint(spr.tint,_mono);
+// life signs: the young are one colour, the old and the dying another
+if(_rip){ const _u=spr.shader.uniforms; _u.uFade=_mono;      // always set: the meshes are pooled
+  if(_mono>0){ _u.uMono[0]=((_monoCol>>16)&255)/255; _u.uMono[1]=((_monoCol>>8)&255)/255; _u.uMono[2]=(_monoCol&255)/255; } }
+else if(_mono>0) spr.tint=_lifeTint(spr.tint,_monoCol,_mono);
 // _bodyScale calibration × user image-scale slider (eased so size changes glide). A sprite scales
 // its own texture; a mesh is a UNIT square, so the texture's size has to go into its scale too.
 const _s0 = r/_bodyScale*_imgScaleShown, _s = _s0*boid._lsK;   // _lsK: the life signs' breathing (1 = none)
