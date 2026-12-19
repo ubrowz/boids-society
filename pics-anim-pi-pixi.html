@@ -1775,8 +1775,8 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 </div>
 <div class="ctrl-row">
 <label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. At a birth both parents swell and the child grows out from between them; the dead shrink, darken and sink. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
-<input type="range" id="lifeSlider" min="0" max="100" value="0" step="5">
-<span class="ctrl-val" id="lifeVal">off</span>
+<input type="range" id="lifeSignsSlider" min="0" max="100" value="0" step="5">
+<span class="ctrl-val" id="lifeSignsVal">off</span>
 </div>
 <div class="ctrl-row">
 <label title="Ties lightness to depth: boids at the front render lighter, boids at the back darker, by this many L units either side of the tint L above. 0 = off (flat lighting, the original look). Needs depth &gt; 0. Keep tint L + this &lt;= 100 or the front half clips and the effect loses range; at the default tint L of 50 the full ±50 is available. Applies to body, trail, tail, beak and aura together — and works in greyscale too.">depth light</label>
@@ -2549,7 +2549,7 @@ let DEPTH_LIGHT = parseInt(document.getElementById('depthLightSlider').value); /
 let WATER_HEX  = parseInt(document.getElementById('waterColorInput').value.slice(1),16);   // water colour (0xRRGGBB)
 let WATER_TINT = parseInt(document.getElementById('waterTintSlider').value)/100;          // how far the very back blends into it
 let SIZE_VAR   = parseInt(document.getElementById('sizeVarSlider').value)/100;            // per-boid size spread + growing up
-let LIFE       = parseInt(document.getElementById('lifeSlider').value)/100;               // life signs: the images act out the society (0 = off)
+let LIFE       = parseInt(document.getElementById('lifeSignsSlider').value)/100;               // life signs: the images act out the society (0 = off)
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
 let DEPTH_HAZE = parseInt(document.getElementById('depthHazeSlider').value)/100; // fraction of saturation lost by the furthest rank
 let SWIM_AMT  = Math.pow(parseInt(document.getElementById('swimSlider').value)/100, 2)*0.16; // lateral tail swing, fraction of body length (0 = off). Quadratic: the low end is where 'a minimal wave' lives
@@ -3031,7 +3031,7 @@ wire('depthLightSlider','depthLightVal', v=>parseInt(v), v=>parseInt(v)===0?'off
 wire('waterTintSlider','waterTintVal', v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ WATER_TINT=v; });
 for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSize_'+sp,'spSize_'+sp+'Val', v=>parseInt(v)/100, v=>v+'%', v=>{ _SPECIES_SIZE[sp]=v; });   // per-species adult size (runs only on input, so _SPECIES_SIZE further down is ready)
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
-wire('lifeSlider','lifeVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
+wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 document.getElementById('waterColorInput').addEventListener('input', e=>{
   WATER_HEX=parseInt(e.target.value.slice(1),16); _WATER_RGB[0]=((WATER_HEX>>16)&255)/255; _WATER_RGB[1]=((WATER_HEX>>8)&255)/255; _WATER_RGB[2]=(WATER_HEX&255)/255;
   // the water IS the tank: the background takes the water colour too, so far boids sink into the water they swim in
