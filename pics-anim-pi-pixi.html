@@ -3196,7 +3196,7 @@ resolution: 1,
 app.ticker.stop(); // simulation loop drives rendering manually
 
 // Graphics layers (z-ordered: first = bottom)
-['bg','trails','bondLines','birthRings'].forEach(k=>{
+['bg','trails','birthRings'].forEach(k=>{
 _gfx[k] = new PIXI.Graphics(); app.stage.addChild(_gfx[k]);
 });
 // Below-body decorations (peek out from behind the bodies):
@@ -3210,9 +3210,11 @@ _gfx.predFin = new PIXI.Graphics(); app.stage.addChild(_gfx.predFin);
 _gfx.bodySprites = new PIXI.Container();
 app.stage.addChild(_gfx.bodySprites);
 // Above-body overlays (small localised features, drawn over all bodies):
+//   bondLines — threads between partners (above the bodies: big images used to hide them completely)
 //   boids     — boid glow, eyes, beak, disease dot, birth ring
 //   predators — predator beak, eyes, family dot
 //   splashes  — death bursts, on top
+_gfx.bondLines = new PIXI.Graphics(); app.stage.addChild(_gfx.bondLines);
 _gfx.boids     = new PIXI.Graphics(); app.stage.addChild(_gfx.boids);
 _gfx.predators = new PIXI.Graphics(); app.stage.addChild(_gfx.predators);
 _gfx.splashes  = new PIXI.Graphics(); app.stage.addChild(_gfx.splashes);
@@ -5555,7 +5557,7 @@ if(app){ // RUN_MODE!=='dash'
     }));
     _bgMesh.pivot.set(0.5, 0.5);      // rotate/scale about the mesh centre (panel tilt)
     _bgMesh.visible = false;
-    app.stage.addChildAt(_bgMesh, 1); // 0 = _gfx.bg; trails/bondLines/birthRings/… shift to 2+
+    app.stage.addChildAt(_bgMesh, 1); // 0 = _gfx.bg; trails/birthRings/… shift to 2+
     _rebuildBgTex();                  // in case an import/bridge set _bgImagePNG before this ran
     // overlay mesh — same program + dense grid. It lives INSIDE _gfx.bodySprites (the depth-sorted
     // body container) so boids farther than BG_OVERLAY_DEPTH·DEPTH render behind it and nearer ones
@@ -7371,8 +7373,8 @@ const fertile=isFertile(boid)&&isFertile(partner)&&boid.sex!==partner.sex;
 const flashTime=spawnFlashPairs.get(key)||0;
 // Subtle single-colour (white) bond thread. Fertile pairs and birth flashes
 // read a touch brighter/thicker, but all stay thin and white.
-const lw = flashTime>0 ? 2.4 : fertile ? 1.8 : 1.3;
-const a  = flashTime>0 ? 0.55 : fertile ? 0.40 : 0.28;
+const lw = flashTime>0 ? 2.8 : fertile ? 2.2 : 1.6;
+const a  = flashTime>0 ? 0.80 : fertile ? 0.60 : 0.45;
 g.lineStyle(lw*((zScaleOf(boid)+zScaleOf(partner))/2), 0xffffff, alpha*a);
 // filtered positions, so the threads stay attached to the bodies. Guarded: a boid drawn before
 // its first _drawPosStep has no _drawX yet, and undefined in a Graphics path is NaN geometry.
