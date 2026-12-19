@@ -1774,6 +1774,11 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
+<label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little). Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<input type="range" id="lifeSlider" min="0" max="100" value="0" step="5">
+<span class="ctrl-val" id="lifeVal">off</span>
+</div>
+<div class="ctrl-row">
 <label title="Ties lightness to depth: boids at the front render lighter, boids at the back darker, by this many L units either side of the tint L above. 0 = off (flat lighting, the original look). Needs depth &gt; 0. Keep tint L + this &lt;= 100 or the front half clips and the effect loses range; at the default tint L of 50 the full ±50 is available. Applies to body, trail, tail, beak and aura together — and works in greyscale too.">depth light</label>
 <input type="range" id="depthLightSlider" min="0" max="50" value="30" step="1">
 <span class="ctrl-val" id="depthLightVal">±30</span>
@@ -2544,6 +2549,7 @@ let DEPTH_LIGHT = parseInt(document.getElementById('depthLightSlider').value); /
 let WATER_HEX  = parseInt(document.getElementById('waterColorInput').value.slice(1),16);   // water colour (0xRRGGBB)
 let WATER_TINT = parseInt(document.getElementById('waterTintSlider').value)/100;          // how far the very back blends into it
 let SIZE_VAR   = parseInt(document.getElementById('sizeVarSlider').value)/100;            // per-boid size spread + growing up
+let LIFE       = parseInt(document.getElementById('lifeSlider').value)/100;               // life signs: the images act out the society (0 = off)
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
 let DEPTH_HAZE = parseInt(document.getElementById('depthHazeSlider').value)/100; // fraction of saturation lost by the furthest rank
 let SWIM_AMT  = Math.pow(parseInt(document.getElementById('swimSlider').value)/100, 2)*0.16; // lateral tail swing, fraction of body length (0 = off). Quadratic: the low end is where 'a minimal wave' lives
@@ -3025,6 +3031,7 @@ wire('depthLightSlider','depthLightVal', v=>parseInt(v), v=>parseInt(v)===0?'off
 wire('waterTintSlider','waterTintVal', v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ WATER_TINT=v; });
 for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSize_'+sp,'spSize_'+sp+'Val', v=>parseInt(v)/100, v=>v+'%', v=>{ _SPECIES_SIZE[sp]=v; });   // per-species adult size (runs only on input, so _SPECIES_SIZE further down is ready)
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
+wire('lifeSlider','lifeVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 document.getElementById('waterColorInput').addEventListener('input', e=>{
   WATER_HEX=parseInt(e.target.value.slice(1),16); _WATER_RGB[0]=((WATER_HEX>>16)&255)/255; _WATER_RGB[1]=((WATER_HEX>>8)&255)/255; _WATER_RGB[2]=(WATER_HEX&255)/255;
   // the water IS the tank: the background takes the water colour too, so far boids sink into the water they swim in
@@ -3449,10 +3456,22 @@ return (Math.round(ar+(cr-ar)*f)<<16)|(Math.round(ag+(cg-ag)*f)<<8)|Math.round(a
 // first quarter of its life. 1 when the size variety slider is off.
 function _sizeK(b){
 if(b._fish) return _fishSizeK(b);
-if(SIZE_VAR<=0) return 1;
+const life=b._life||0;
+if(SIZE_VAR<=0 && life<=0) return 1;
 if(b._sizeR===undefined) b._sizeR=(Math.random()+Math.random()+Math.random())/1.5-1;
 const g=Math.min(1,(b.age||0)/(0.25*(b.maxLifespan||BASE_LIFESPAN||60)));
-return (1+0.50*SIZE_VAR*b._sizeR)*(1-0.40*SIZE_VAR*(1-g));
+return (1+0.50*SIZE_VAR*b._sizeR)*(1-Math.max(0.40*SIZE_VAR,0.55*life)*(1-g));   // life signs: a newborn at 45% of adult size
+}
+// ── life signs ───────────────────────────────────────────────────────────────
+// The images themselves show what happens in the society. b._life is LIFE for a boid wearing an uploaded image and 0
+// for everyone else (set in drawBoid each frame): the side-view fish have their own growth and death.
+// How old it looks: 0 until 60% of its lifespan, 1 at the end.
+function _lifeOld(b){ return Math.max(0,Math.min(1,((b.age||0)/(b.maxLifespan||BASE_LIFESPAN||60)-0.60)/0.40)); }
+// Drained: toward the grey of the same brightness, and darker. A tint can only do this to its own colour; a mesh also
+// drains the photo itself, in its shader (uFade).
+function _lifeTint(hex, grey, dim){
+const l=Math.round(0.30*((hex>>16)&255)+0.59*((hex>>8)&255)+0.11*(hex&255));
+return _dim(_mixHex(hex,(l<<16)|(l<<8)|l,grey),1-dim);
 }
 // A fish hatches small and grows like a real one (von Bertalanffy: fast when young, slowing toward full size), on the
 // same clock as its life: it starts at FISH_BORN of adult length and reaches 95% by S.grow of its lifespan (clownfish
@@ -3744,6 +3763,7 @@ uniform vec2  uCausC;      // this fish's centre (world px) and …
 uniform vec2  uCausO;      // … that centre already scaled and wrapped at 20π — keeps the sine arguments small (mediump on the Pi)
 uniform vec3  uWater;      // water colour
 uniform float uWaterF;     // how far this body has sunk into it (0 = front)
+uniform float uFade;       // life signs: how far the image has lost its colour (0 = not at all)
 uniform float uAmt;    // shade depth, 0 = off
 uniform float uT;      // same wrapped clock as the geometry's x wave
 uniform float uPhase;  // per-boid, so a shoal never pulses in unison
@@ -3806,6 +3826,7 @@ void main(void){
       c = f + c * (1.0 - f.a);
     }
   }
+  if (uFade > 0.0) c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.30, 0.59, 0.11))), uFade);
   c *= uColor;
   float dark;
   if (uStyle < 0.5) {
@@ -3837,7 +3858,7 @@ if(_rippleUsed>=_rippleMeshes.length){
   // and the meshes each carry their own draw call already, which is the cost this look pays.
   const m=new PIXI.Mesh(_rippleGeom, new PIXI.MeshMaterial(tex, { program:_rippleProgram,
     uniforms:{ uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-               uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+               uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) } }));
                // uStyle 0 = own cloth ripple; flips to 2 (rides the background pond) in _rippleUpdate when a pond is live
@@ -5551,7 +5572,7 @@ if(app){ // RUN_MODE!=='dash'
     _bgMesh = new PIXI.Mesh(_bgGeom, new PIXI.MeshMaterial(PIXI.Texture.EMPTY, {
       program: _rippleProgram,
       uniforms: { uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                   uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                   uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) }
     }));
@@ -5566,7 +5587,7 @@ if(app){ // RUN_MODE!=='dash'
     _bgOverlayMesh = new PIXI.Mesh(_ovGeom, new PIXI.MeshMaterial(PIXI.Texture.EMPTY, {
       program: _rippleProgram,
       uniforms: { uAmt:0, uT:0, uT2:0, uPhase:0, uWaves:1, uAmpX:0, uAmpY:0,
-                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
+                  uStyle:0, uSwimAmp:0, uSwimPh:0, uSwimK:1, uSwimBend:0, uSwimAsp:1, uSwimSide:0, uFinAmp:0, uCaus:0, uCausT:0, uCausScale:0.06, uCausC:new Float32Array(2), uCausO:new Float32Array(2), uWater:new Float32Array(3), uWaterF:0, uFade:0, uPec:new Float32Array(3), uPecBox:new Float32Array([0,0,1,1]), uPecHinge:new Float32Array(2), uPecTip:new Float32Array([1,0]), uPecTex:PIXI.Texture.WHITE, uAspect:1, uCenterA:new Float32Array([0.5,0.5]), uCenterB:new Float32Array([0.5,0.5]),
                   uDropA:new Float32Array(2), uDropB:new Float32Array(2),
                   uBgOrigin:new Float32Array(2), uBgScale:new Float32Array([1,1]), uBgRot:new Float32Array([1,0]), uCenterUV:new Float32Array([0.5,0.5]) }
     }));
@@ -7493,6 +7514,7 @@ ctx.lineWidth=4; ctx.stroke();
 function drawBoid(boid){
 // NOTE: caller must do _gfx.boids.clear() once before the per-boid loop
 const g=_gfx.boids;
+boid._life=0;                        // until it turns out to wear an image (below)
 if(MURMUR){ boid._fish=false; return; }   // the murmuration: the society's own boids are not seen (_murDraw draws the starlings)
 // Resolve this boid's image FIRST, because a boid with nothing to wear may not be drawn at all —
 // and that decision has to be made before the aura, which is painted further down but sits behind
@@ -7530,6 +7552,7 @@ if(_pool.length){
 // drawn — leaving a tank of only those photographs. Upload ordinary images alongside and everyone
 // is clothed again, so this only bites in the case it is meant for.
 if(_bt===undefined) return;
+if(LIFE>0 && _bt!==_defaultTex && (!SIDE_VIEW || _forceUpright || UPRIGHT_SPRITE)) boid._life=LIFE;
 let alpha=_birthAlpha(boid);
 if(boid.dying) alpha=_deathAlpha(boid);
 alpha=Math.max(0,Math.min(1,alpha));
@@ -7701,6 +7724,14 @@ if(_entry && _entry.natural){
          spr.tint=_mixHex(_koiGrey, (Math.round(255*g*_WATER_RGB[0]/wm)<<16)|(Math.round(255*g*_WATER_RGB[1]/wm)<<8)|Math.round(255*g*_WATER_RGB[2]/wm), _wf); }
 }
 if(_rip){ const _u=spr.shader.uniforms; _u.uWater=_WATER_RGB; _u.uWaterF=(_entry && _entry.natural) ? _wf : 0; }   // other images already got the water via _drawHex
+// life signs: the old lose their colour
+let _drain=0, _dark=0;
+if(boid._life>0){
+  const _old=_lifeOld(boid);
+  _drain=0.85*boid._life*_old; _dark=0.25*boid._life*_old;
+  if(_drain>0) spr.tint=_lifeTint(spr.tint,_drain,_dark);
+}
+if(_rip) spr.shader.uniforms.uFade=_drain;                   // always set: the meshes are pooled
 // _bodyScale calibration × user image-scale slider (eased so size changes glide). A sprite scales
 // its own texture; a mesh is a UNIT square, so the texture's size has to go into its scale too.
 const _s = r/_bodyScale*_imgScaleShown;
@@ -9084,6 +9115,10 @@ if(boid._fish && !boid._rising) _underSurface(boid);
 if(DIFF_MODE){ // damp net translation toward the frame's start; committing freezes a cell (migrate-then-settle)
   const _mot=DIFF_MOTILITY*(1-DIFF_SETTLE*boid.commitment); // undecided → motility; committed → ~0
   if(_mot<1){ boid.x=_mx0+(boid.x-_mx0)*_mot; boid.y=_my0+(boid.y-_my0)*_mot; }
+}
+if(boid._life>0){ // life signs: the old slow down, to half speed at the very end
+  const _ek=1-0.5*boid._life*_lifeOld(boid);
+  if(_ek<1){ boid.x=_mx0+(boid.x-_mx0)*_ek; boid.y=_my0+(boid.y-_my0)*_ek; }
 }
 _drawPosStep(boid);                       // low-pass the rendered position
 _trailPush(boid.trail, boid._drawX, boid._drawY); // trail follows the same filtered path
