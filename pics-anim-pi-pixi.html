@@ -1202,6 +1202,8 @@ canvas#c { display:none; }
 .ctrl-row{ display:flex; align-items:center; gap:8px; padding:3px 0;
   color:var(--muted); font-size:10.5px; letter-spacing:0.05em; text-transform:uppercase; user-select:none; }
 .ctrl-row label{ min-width:94px; text-align:left; }
+.life-col{ flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:9px; letter-spacing:0; }
+.life-col input{ width:26px; height:18px; padding:0; border:none; background:none; cursor:pointer; }
 .ctrl-row input[type=range]{ flex:1; min-width:56px; width:auto; }
 .ctrl-val{ min-width:54px; text-align:right;
   font:600 11px ui-monospace,Menlo,Consolas,monospace; color:var(--ink); font-variant-numeric:tabular-nums; }
@@ -1780,9 +1782,9 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 </div>
 <div class="ctrl-row">
 <label title="The colours the images take on with life signs: the young, the old and dying, and the ill. Pick clear, strong ones for an LED panel.">life colours</label>
-<input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">young</span>
-<input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">old</span>
-<input type="color" id="illColorInput" value="#ffd000" title="The colour the ill flush in" style="width:26px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none;"><span style="font-size:10px;color:var(--muted);">ill</span>
+<span class="life-col"><input type="color" id="youngColorInput" value="#ff30a0" title="The colour of the young, from birth until they are fertile">young</span>
+<span class="life-col"><input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into">old</span>
+<span class="life-col"><input type="color" id="illColorInput" value="#ffd000" title="The colour the ill flush in">ill</span>
 </div>
 <div class="ctrl-row">
 <label title="Which way a new couple pulsates (life signs): the images stretch and shrink in height only, in width only, or in both. For images that turn with their movement, width is the length of the body.">pulse</label>
