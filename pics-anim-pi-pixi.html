@@ -1774,7 +1774,7 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="sizeVarVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little). Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
+<label title="Lets the images act out the society: newborns start small and grow up, the old lose their colour and slow down (they really do move less, so this changes the society a little), the fertile breathe, a new couple hops while its bond line draws itself, and couples breathe together and (upright images) lean toward each other. Works on uploaded images, not on the swimming fish, which have their own growth and death. 0 = off.">life signs</label>
 <input type="range" id="lifeSlider" min="0" max="100" value="0" step="5">
 <span class="ctrl-val" id="lifeVal">off</span>
 </div>
@@ -3472,6 +3472,31 @@ function _lifeOld(b){ return Math.max(0,Math.min(1,((b.age||0)/(b.maxLifespan||B
 function _lifeTint(hex, grey, dim){
 const l=Math.round(0.30*((hex>>16)&255)+0.59*((hex>>8)&255)+0.11*(hex&255));
 return _dim(_mixHex(hex,(l<<16)|(l<<8)|l,grey),1-dim);
+}
+// This frame's pose on top of the ordinary one: _lsK size factor, _lsX/_lsY offset (px), _lsR lean (rad). Drawing only:
+// the physics and the depth layering never see it.
+function _lifePose(b, upright){
+if(!(b._life>0)){ b._lsK=1; b._lsX=b._lsY=b._lsR=0; return; }
+const L=b._life;
+let dt=simClock-(b._lsT===undefined?simClock:b._lsT); b._lsT=simClock; if(dt<0||dt>0.25) dt=0;
+if(b._lsPh===undefined){ b._lsPh=Math.random()*6.2832; b._lsA=0; b._lsR=0; }
+const p=b.partnerId!==null ? boidMap.get(b.partnerId) : undefined, mate=(p && p.alive && !b.dying && !p.dying) ? p : null;
+// breathing, about every 3 s. Partners pull each other's phase together, so a new couple falls into one rhythm
+b._lsPh+=6.2832*0.33*dt;
+if(mate && mate._lsPh!==undefined) b._lsPh+=Math.sin(mate._lsPh-b._lsPh)*1.2*dt;
+b._lsPh%=6.2832;
+const want=b.dying ? 0 : isFertile(b) ? 1 : mate ? 0.5 : 0;
+b._lsA=(b._lsA||0)+(want-(b._lsA||0))*Math.min(1,dt*1.5);
+let k=1+0.07*L*b._lsA*Math.sin(b._lsPh), up=0;
+// falling in love: two hops, the second one lower
+const t=b._bondT!==undefined && mate ? (simClock-b._bondT)/0.9 : 1;
+if(t>=0 && t<1) up=Math.abs(Math.sin(6.2832*t))*(1-0.6*t)*L*Math.max(8,0.35*(b._visR||RADIUS));
+// up, right and down are the room's: the panel may hang rotated
+const ct=Math.cos(PANEL_TILT), st=Math.sin(PANEL_TILT);
+let lean=0;
+if(mate && upright){ const dx=mate.x-b.x, dy=mate.y-b.y; lean=0.16*L*(dx*ct+dy*st)/Math.max(40,Math.hypot(dx,dy)); }
+b._lsR+=(lean-b._lsR)*Math.min(1,dt*3);
+b._lsK=k; b._lsX=up*st; b._lsY=-up*ct;
 }
 // A fish hatches small and grows like a real one (von Bertalanffy: fast when young, slowing toward full size), on the
 // same clock as its life: it starts at FISH_BORN of adult length and reaches 95% by S.grow of its lifespan (clownfish
@@ -6755,6 +6780,7 @@ const coolFrames=Math.max(5,Math.round(COOLDOWN_FRAMES/Math.sqrt(BOND_THRESHOLD)
 setHits(a.id,b.id,h); setCool(a.id,b.id,coolFrames);
 if(h>=BOND_THRESHOLD){
 a.partnerId=b.id; b.partnerId=a.id;
+a._bondT=b._bondT=simClock;
 _sndEvent('bond');
 a.breedTimer=PREG_INTERVAL*(0.5+Math.random());
 b.breedTimer=PREG_INTERVAL*(0.5+Math.random());
@@ -7399,8 +7425,12 @@ const a  = flashTime>0 ? 0.80 : fertile ? 0.60 : 0.45;
 g.lineStyle(lw*((zScaleOf(boid)+zScaleOf(partner))/2), 0xffffff, alpha*a);
 // filtered positions, so the threads stay attached to the bodies. Guarded: a boid drawn before
 // its first _drawPosStep has no _drawX yet, and undefined in a Graphics path is NaN geometry.
-g.moveTo(boid._drawX!==undefined?boid._drawX:boid.x, boid._drawY!==undefined?boid._drawY:boid.y);
-g.lineTo(partner._drawX!==undefined?partner._drawX:partner.x, partner._drawY!==undefined?partner._drawY:partner.y);
+const x0=(boid._drawX!==undefined?boid._drawX:boid.x)+(boid._lsX||0), y0=(boid._drawY!==undefined?boid._drawY:boid.y)+(boid._lsY||0);
+const x1=(partner._drawX!==undefined?partner._drawX:partner.x)+(partner._lsX||0), y1=(partner._drawY!==undefined?partner._drawY:partner.y)+(partner._lsY||0);
+let reach=1;                             // life signs: a new bond draws itself from one to the other
+if((boid._life>0 || partner._life>0) && boid._bondT!==undefined){ const t=Math.max(0,Math.min(1,(simClock-boid._bondT)/0.9)); reach=t*t*(3-2*t); }
+g.moveTo(x0,y0);
+g.lineTo(x0+(x1-x0)*reach, y0+(y1-y0)*reach);
 }
 g.lineStyle(0);
 }
@@ -7570,6 +7600,8 @@ let bx=boid._drawX!==undefined?boid._drawX:boid.x, by=boid._drawY!==undefined?bo
 // same way it moves and shades the water — so a boid rides the ring instead of sitting on top of it.
 const _pa = _pondAt(bx,by);
 if(_pa){ bx+=_pa.ox; by+=_pa.oy; }
+_lifePose(boid, _forceUpright || UPRIGHT_SPRITE);
+bx+=boid._lsX; by+=boid._lsY;
 
 const isBonded = boid.partnerId!==null;
 const fertile = isFertile(boid);
@@ -7707,7 +7739,7 @@ if(_rip){
 }
 spr.visible=true;
 spr.x=bx; spr.y=by;
-spr.rotation = _sideOn ? _sideRot : ((_forceUpright || UPRIGHT_SPRITE) ? PANEL_TILT : boid._drawAngle); // upright means upright IN THE ROOM, so it follows the panel's tilt
+spr.rotation = _sideOn ? _sideRot : ((_forceUpright || UPRIGHT_SPRITE) ? PANEL_TILT+boid._lsR : boid._drawAngle); // upright means upright IN THE ROOM, so it follows the panel's tilt
 spr.tint=_drawHex(boid, SHOW_COLOR ? SPRITE_L : 100-DEPTH_LIGHT); // greyscale: anchored so the FRONT lands on white — see _depthL
 if(_pa && !_rip && _pa.dark>0 && BG_RIPPLE_SHADE>0) spr.tint=_dim(spr.tint, 1-Math.min(0.95, _pa.dark*BG_RIPPLE_SHADE)); // non-mesh boids: uniform pond dim (mesh boids get a proper gradient in-shader)
 spr.alpha=baseAlpha;
@@ -7734,12 +7766,12 @@ if(boid._life>0){
 if(_rip) spr.shader.uniforms.uFade=_drain;                   // always set: the meshes are pooled
 // _bodyScale calibration × user image-scale slider (eased so size changes glide). A sprite scales
 // its own texture; a mesh is a UNIT square, so the texture's size has to go into its scale too.
-const _s = r/_bodyScale*_imgScaleShown;
+const _s0 = r/_bodyScale*_imgScaleShown, _s = _s0*boid._lsK;   // _lsK: the life signs' breathing (1 = none)
 if(_rip) spr.scale.set(_bt.width*_s*_flipX, _bt.height*_s); else spr.scale.set(_s*_flipX, _s);
 spr.zIndex=_zOrder++; // meshes are appended to the container wherever they are created, so depth order has to be explicit
 // true on-screen half-extent of THIS boid's image (px) — pool images can differ in
 // pixel size, so the depth layering measures each boid's real footprint, not a constant
-boid._visR = 0.5 * Math.max(_bt.width, _bt.height) * _s; // from _s, not spr.scale.x — a mesh's scale already has the texture size folded in
+boid._visR = 0.5 * Math.max(_bt.width, _bt.height) * _s0; // without the breathing, or it would push the neighbours about; from _s0, not spr.scale.x — a mesh's scale already has the texture size folded in
 // what this boid was drawn WITH, so a click can map back into image space (see _hitBoid)
 boid._tex=_bt; boid._drawScale=_s; boid._drawRot=spr.rotation; boid._drawFlip=_flipX;
 if(_sideOn && _entry && _entry.natural && !boid.dying){                       // an adult fish's length at scale 1, which sizes the anemone
