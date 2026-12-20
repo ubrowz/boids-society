@@ -1754,6 +1754,11 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <input type="range" id="showFadeSlider" min="0" max="20" value="2" step="1">
 <span class="ctrl-val" id="showFadeVal">2 s</span>
 </div>
+<div class="ctrl-row">
+<label title="The size of the images while they show their lives, as a part of the image scale in the Image Boids card: 100% = the same size, 50% = half. They shrink or grow along with the transition. The quiet part always has the image scale itself.">life scale</label>
+<input type="range" id="showScaleSlider" min="20" max="150" value="100" step="5">
+<span class="ctrl-val" id="showScaleVal">100%</span>
+</div>
 <div class="mini-note">Starts quiet. One clap: the images show their lives; another clap: quiet again. Needs the microphone server (Pi: its own · Mac: mock_mic.py). Set <b>life signs</b> (Appearance) to the strength you want, e.g. 100%. While this is on it decides event fx: off when quiet, bonds when the lives show.</div>
 </section>
 
@@ -2752,6 +2757,8 @@ bondLinesBtn.addEventListener('click', () => {
 // gradually. Without a show it is 1, and the ordinary controls decide. Works in exports too.
 let SHOW_CLAP  = parseInt(document.getElementById('showClapSlider').value);   // rise above the room level (%) that counts as a clap; 0 = no show
 let SHOW_FADE  = parseInt(document.getElementById('showFadeSlider').value);
+let SHOW_SCALE = parseInt(document.getElementById('showScaleSlider').value)/100;   // image size in the life part, × IMG_SCALE
+function _showScale(){ return _showOn ? 1+(SHOW_SCALE-1)*_showK : 1; }
 let _showOn=SHOW_CLAP>0, _showAlive=false, _showLin=_showOn?0:1, _showK=_showLin;
 function _showStep(dt){
 if((SHOW_CLAP>0)!==_showOn){                                   // switched on or off: a show starts with the quiet part
@@ -3091,8 +3098,9 @@ for(const sp of ['clown','btang','angel','gramma','idol','trigger']) wire('spSiz
 wire('sizeVarSlider','sizeVarVal',     v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ SIZE_VAR=v; });
 wire('lifeSignsSlider','lifeSignsVal',           v=>parseInt(v)/100, v=>parseInt(v)===0?'off':v+'%', v=>{ LIFE=v; });
 wire('pulseDirSlider','pulseDirVal',   v=>parseInt(v), v=>['','height','width','both'][v], v=>{ PULSE_DIR=v; });
-wire('showClapSlider','showClapVal',   v=>parseInt(v), v=>v===0?'off':'rise ≥ '+v+'%', v=>{ SHOW_CLAP=v; _micApply(); });
+wire('showClapSlider','showClapVal',   v=>parseInt(v), v=>+v===0?'off':'rise ≥ '+v+'%', v=>{ SHOW_CLAP=v; _micApply(); });
 wire('showFadeSlider','showFadeVal',   v=>parseInt(v), v=>v+' s', v=>{ SHOW_FADE=v; });
+wire('showScaleSlider','showScaleVal', v=>parseInt(v)/100, v=>v+'%', v=>{ SHOW_SCALE=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
   MONO_HEX=parseInt(e.target.value.slice(1),16);
 });
@@ -9232,7 +9240,7 @@ _showStep(dt);
 if(++_sndTick>=6){ _sndTick=0; _sndUpdate(); } // sonification mappings at ~5 Hz
 _sndPredSchedule(); // predator ostinato needs per-frame look-ahead scheduling for a steady beat
 _sndLeadSchedule(); // generative Bach-arpeggio lead — same per-frame look-ahead scheduling
-_imgScaleShown += (IMG_SCALE-_imgScaleShown)*0.16; // ease boid size toward the slider value (~0.3 s glide, one scalar/frame — no Pi cost)
+_imgScaleShown += (IMG_SCALE*_showScale()-_imgScaleShown)*0.16; // ease boid size toward the slider value (~0.3 s glide, one scalar/frame — no Pi cost)
 // Overlay: live boid count + preferred colour family
 // The overlay used to re-parse its innerHTML EVERY frame (30 Hz HTML parse + layout, for a
 // string that changes a few times a second at most). Throttled to ~6 Hz like updateStatus, and
