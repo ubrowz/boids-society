@@ -1806,7 +1806,13 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <span class="ctrl-val" id="lifeSignsVal">off</span>
 </div>
 <div class="ctrl-row">
-<label title="The colours the images take on with life signs: the young, the old and dying, and the ill. Pick clear, strong ones for an LED panel.">life colours</label>
+<label title="What you see while the life signs are on: the images themselves, or a plain upright square in the place of each image, in one of the life colours: adult, young, old or ill. With the life signs show each image turns into its square and back. Squares stay upright, so some signs look different: the ill pulse in their colour and shiver sideways, and whoever mourns sinks into a low, dim block. Works where life signs work: on uploaded images, not on the swimming fish.">life shape</label>
+<input type="range" id="lifeShapeSlider" min="0" max="1" value="0" step="1">
+<span class="ctrl-val" id="lifeShapeVal">image</span>
+</div>
+<div class="ctrl-row">
+<label title="The colours of the life signs: adults (squares only, an adult image keeps its own colours), the young, the old and dying, and the ill. Pick clear, strong ones for an LED panel. White and other light colours light all three LEDs of a pixel and draw the most current; pure red, green or blue draw the least.">life colours</label>
+<span class="life-col"><input type="color" id="adultColorInput" value="#1030ff" title="The colour of healthy adults, when the life shape is square">adult</span>
 <span class="life-col"><input type="color" id="youngColorInput" value="#ee1721" title="The colour of the young, from birth until they are fertile">young</span>
 <span class="life-col"><input type="color" id="lifeColorInput" value="#40e0ff" title="The colour old and dying images turn into">old</span>
 <span class="life-col"><input type="color" id="illColorInput" value="#ffd000" title="The colour the ill flush in">ill</span>
@@ -2592,6 +2598,8 @@ let PULSE_DIR  = parseInt(document.getElementById('pulseDirSlider').value);     
 let MONO_HEX   = parseInt(document.getElementById('lifeColorInput').value.slice(1),16);    // … and the one colour the old and the dying turn into
 let YOUNG_HEX  = parseInt(document.getElementById('youngColorInput').value.slice(1),16);   // the one colour of the young
 let ILL_HEX    = parseInt(document.getElementById('illColorInput').value.slice(1),16);     // the one the ill flush in
+let ADULT_HEX  = parseInt(document.getElementById('adultColorInput').value.slice(1),16);   // … and of a healthy adult, when the life shape is square
+let LIFE_SQUARE= document.getElementById('lifeShapeSlider').value==='1';                  // life signs: a plain square in the place of each image
 const _WATER_RGB = new Float32Array([((WATER_HEX>>16)&255)/255, ((WATER_HEX>>8)&255)/255, (WATER_HEX&255)/255]);
 let DEPTH_HAZE = parseInt(document.getElementById('depthHazeSlider').value)/100; // fraction of saturation lost by the furthest rank
 let SWIM_AMT  = Math.pow(parseInt(document.getElementById('swimSlider').value)/100, 2)*0.16; // lateral tail swing, fraction of body length (0 = off). Quadratic: the low end is where 'a minimal wave' lives
@@ -3110,6 +3118,10 @@ document.getElementById('youngColorInput').addEventListener('input', e=>{
 document.getElementById('illColorInput').addEventListener('input', e=>{
   ILL_HEX=parseInt(e.target.value.slice(1),16);
 });
+document.getElementById('adultColorInput').addEventListener('input', e=>{
+  ADULT_HEX=parseInt(e.target.value.slice(1),16);
+});
+wire('lifeShapeSlider','lifeShapeVal', v=>parseInt(v), v=>+v?'square':'image', v=>{ LIFE_SQUARE=v===1; });
 document.getElementById('waterColorInput').addEventListener('input', e=>{
   WATER_HEX=parseInt(e.target.value.slice(1),16); _WATER_RGB[0]=((WATER_HEX>>16)&255)/255; _WATER_RGB[1]=((WATER_HEX>>8)&255)/255; _WATER_RGB[2]=(WATER_HEX&255)/255;
   // the water IS the tank: the background takes the water colour too, so far boids sink into the water they swim in
@@ -7541,6 +7553,30 @@ function _dim(hex,k){
   return (((r*k)|0)<<16)|(((g*k)|0)<<8)|((b*k)|0);
 }
 
+// Life signs, life shape "square": the place of an image taken by a plain square, upright in the room so its edges lie along
+// the panel's pixels. Opaque and in one clear colour: depth, dying and mourning make it darker, never see-through.
+// Pooled like the bond lines, and just above its own image in the draw order.
+const _sqSprites=[];
+let _sqUsed=0;
+// The colour, at full strength however far the life signs slider is: young → adult → old, and the ill pulse in theirs
+// (by brightness: blending yellow with a blue adult would pass through grey)
+function _squareHex(b){
+const f=Math.min(1,1.5*b._life), old=Math.min(1,_lifeMono(b)/f), young=Math.min(1,_lifeYoung(b)/f);
+const c=_mixHex(_mixHex(ADULT_HEX,YOUNG_HEX,young),MONO_HEX,old);
+if(!(b._lsQ>0.01)) return c;
+return _mixHex(c,_dim(ILL_HEX,Math.max(0.35,Math.min(1,b._lsI/(b._lsQ*f)))),Math.min(1,b._lsQ));
+}
+function _drawSquare(b,x,y,side,alpha,light){
+let s=_sqSprites[_sqUsed];
+if(!s){ s=new PIXI.Sprite(PIXI.Texture.WHITE); s.anchor.set(0.5,0.5); _gfx.bodySprites.addChild(s); _sqSprites.push(s); }
+_sqUsed++;
+const M=b._life*b._lsM, w=side*b._lsKX, full=side*b._lsKY, h=full*(1-0.45*M);   // mourning: it sinks into a low block
+const right=1.3*side*b._lsW, down=(full-h)/2, ct=Math.cos(PANEL_TILT), st=Math.sin(PANEL_TILT);   // the shiver of the ill goes sideways: up to ±12%
+s.x=x+right*ct-down*st; s.y=y+right*st+down*ct;
+s.rotation=PANEL_TILT; s.width=w; s.height=h;
+s.tint=_dim(_squareHex(b),light*(1-0.40*M)); s.alpha=alpha; s.zIndex=b._zi+0.1; s.visible=true;
+}
+
 // Bond lines lie IN the tank, among the bodies: each just above the nearer of its two partners, so it shows on both of
 // them, and any body nearer than that covers it. (One layer over everything left lines hovering over strangers' images.)
 // One stretched white sprite per segment, pooled; b._zi is the draw order drawBoid gave the body this frame (-1 = not drawn).
@@ -7890,8 +7926,9 @@ const _aged=_lifeMono(boid), _mono0=Math.max(_aged,_lifeYoung(boid)), _ill=boid.
 const _mono=1-(1-_mono0)*(1-_ill);                           // the flush of illness comes over whatever colour it has
 const _ageCol = _aged<=0 ? YOUNG_HEX : _aged>=_mono0 ? MONO_HEX : _mixHex(YOUNG_HEX,MONO_HEX,_aged/_mono0);   // only one that dies young has both: it goes from the one to the other
 const _monoCol = _ill>0 ? _mixHex(_ageCol,ILL_HEX,_ill/_mono) : _ageCol;
+const _sq = LIFE_SQUARE && boid._life>0 ? _showK : 0;          // how far its image has made way for a square
 const _pecOn = _swimOn && _sideOn && _entry && _entry.nofin && _entry.pec && _entry.nofin.baseTexture.valid && _entry.pec.baseTexture.valid;
-if(_bt && _bt!==_defaultTex && _bt.width>0 &&
+if(_bt && _bt!==_defaultTex && _bt.width>0 && _sq<1 &&
    ((RIPPLE_AMT>0 && (_forceUpright || UPRIGHT_SPRITE)) || _pondActive || _swimOn || _mono>0))
   spr=_getRippleMesh(_pecOn ? _entry.nofin : _bt);        // animated pectoral: the mesh wears the body WITHOUT it and the shader adds it back
 const _rip = !!spr;
@@ -7921,6 +7958,7 @@ spr.rotation = _sideOn ? _sideRot : ((_forceUpright || UPRIGHT_SPRITE) ? PANEL_T
 spr.tint=_drawHex(boid, SHOW_COLOR ? SPRITE_L : 100-DEPTH_LIGHT); // greyscale: anchored so the FRONT lands on white — see _depthL
 if(_pa && !_rip && _pa.dark>0 && BG_RIPPLE_SHADE>0) spr.tint=_dim(spr.tint, 1-Math.min(0.95, _pa.dark*BG_RIPPLE_SHADE)); // non-mesh boids: uniform pond dim (mesh boids get a proper gradient in-shader)
 spr.alpha=baseAlpha;
+if(_sq>0){ spr.alpha*=Math.min(1,2-2*_sq); if(_sq>=1) spr.visible=false; }   // first the square comes up over the image, then the image goes
 // Drawn images that carry their own colours (the koi) are not tinted by the boid's hue — that would
 // recolour a red-and-white koi blue. They get only the depth shading, as a neutral grey tint.
 const _wf=_waterF(boid);
@@ -7934,6 +7972,7 @@ if(_entry && _entry.natural){
          spr.tint=_mixHex(_koiGrey, (Math.round(255*g*_WATER_RGB[0]/wm)<<16)|(Math.round(255*g*_WATER_RGB[1]/wm)<<8)|Math.round(255*g*_WATER_RGB[2]/wm), _wf); }
 }
 if(_rip){ const _u=spr.shader.uniforms; _u.uWater=_WATER_RGB; _u.uWaterF=(_entry && _entry.natural) ? _wf : 0; }   // other images already got the water via _drawHex
+const _light=Math.max((spr.tint>>16)&255,(spr.tint>>8)&255,spr.tint&255)/255;   // how bright its depth makes it
 // life signs: the young are one colour, the old and the dying another
 if(_rip){ const _u=spr.shader.uniforms; _u.uFade=_mono;      // always set: the meshes are pooled
   if(_mono>0){ _u.uMono[0]=((_monoCol>>16)&255)/255; _u.uMono[1]=((_monoCol>>8)&255)/255; _u.uMono[2]=(_monoCol&255)/255; } }
@@ -7948,6 +7987,11 @@ boid._zi=_zOrder; spr.zIndex=_zOrder++; // meshes are appended to the container 
 // true on-screen half-extent of THIS boid's image (px) — pool images can differ in
 // pixel size, so the depth layering measures each boid's real footprint, not a constant
 boid._visR = 0.5 * Math.max(_bt.width, _bt.height) * _s0; // without the breathing, or it would push the neighbours about; from _s0, not spr.scale.x — a mesh's scale already has the texture size folded in
+if(_sq>0){                                                   // the square has the area of the image
+  const _side=Math.sqrt(_bt.width*_bt.height);
+  _drawSquare(boid, bx, by, _side*_s, alpha*Math.min(1,2*_sq), _light*Math.min(1,0.45+0.55*zs));
+  boid._visR+=(0.5*_side*_s0-boid._visR)*_sq;
+}
 // what this boid was drawn WITH, so a click can map back into image space (see _hitBoid)
 boid._tex=_bt; boid._drawScale=_s; boid._drawRot=spr.rotation; boid._drawFlip=_flipX;
 if(_sideOn && _entry && _entry.natural && !boid.dying){                       // an adult fish's length at scale 1, which sizes the anemone
@@ -9385,6 +9429,7 @@ _spriteCount=0;
 _zOrder=0; _rippleUsed=0; _koi3dUsed=0; _k3Idx=0; for(const m of _koi3dMeshes) m.visible=false; for(const k in _koi3dPools) _koi3dPools[k].used=0;
 _imgUseStale=true; // re-tally image usage once this frame (upright uniqueness + least-used spread)
 for(const s of _bodySprites) s.visible=false;
+_sqUsed=0; for(const s of _sqSprites) s.visible=false;
 for(const m of _rippleMeshes) m.visible=false;
 _gfx.tails.clear();     // boid forked tail fins
 _gfx.predFin.clear();   // predator trail + tail fin
@@ -9427,7 +9472,7 @@ if(_bgOverlayMesh && _bgOverlayMesh.visible){
 // Pooled sprites are assigned in depth order, so their child order already IS the draw order and
 // no sorting is needed. Ripple meshes / the overlay are appended wherever they were created, so
 // zIndex sorting has to be on while one is visible — it costs a sort of every child, every frame.
-_gfx.bodySprites.sortableChildren = _bondSprites.length>0 || _rippleUsed>0 || _koi3dUsed>0 || _cuda.vis || _ray.vis || _turtle.vis || _anem.on || _foodOrder.length>0 || _bubOrder.length>0 || (_bgOverlayMesh && _bgOverlayMesh.visible);
+_gfx.bodySprites.sortableChildren = _bondSprites.length>0 || _sqSprites.length>0 || _rippleUsed>0 || _koi3dUsed>0 || _cuda.vis || _ray.vis || _turtle.vis || _anem.on || _foodOrder.length>0 || _bubOrder.length>0 || (_bgOverlayMesh && _bgOverlayMesh.visible);
 drawDeathSplashes();
 if(_PYRAMID_SEEN && simClock - lastPyramidUpdate >= pyramidRefreshInterval){
 lastPyramidUpdate = simClock;
