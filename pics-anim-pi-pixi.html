@@ -1759,6 +1759,11 @@ background:#fff;transition:left 0.2s;display:block;"></span>
 <input type="range" id="showScaleSlider" min="20" max="150" value="100" step="5">
 <span class="ctrl-val" id="showScaleVal">100%</span>
 </div>
+<div class="ctrl-row">
+<label title="How fast they move while the images show their lives, as a part of the ordinary speed slider: 100% = the same, 50% = half. They slow down or speed up along with the transition. The quiet part always has the ordinary speed. Only the movement: ageing, illness, births and the pulse keep their own pace, though at a low speed they meet less often, so fewer couples form.">life speed</label>
+<input type="range" id="showSpeedSlider" min="10" max="200" value="100" step="5">
+<span class="ctrl-val" id="showSpeedVal">100%</span>
+</div>
 <div class="mini-note">Starts quiet. One clap: the images show their lives; another clap: quiet again. Needs the microphone server (Pi: its own · Mac: mock_mic.py). Set <b>life signs</b> (Appearance) to the strength you want, e.g. 100%. While this is on it decides event fx: off when quiet, bonds when the lives show.</div>
 </section>
 
@@ -2767,6 +2772,7 @@ let SHOW_CLAP  = parseInt(document.getElementById('showClapSlider').value);   //
 let SHOW_FADE  = parseInt(document.getElementById('showFadeSlider').value);
 let SHOW_SCALE = parseInt(document.getElementById('showScaleSlider').value)/100;   // image size in the life part, × IMG_SCALE
 function _showScale(){ return _showOn ? 1+(SHOW_SCALE-1)*_showK : 1; }
+let SHOW_SPEED = parseInt(document.getElementById('showSpeedSlider').value)/100;   // speed in the life part, × the speed slider
 let _showOn=SHOW_CLAP>0, _showAlive=false, _showLin=_showOn?0:1, _showK=_showLin;
 function _showStep(dt){
 if((SHOW_CLAP>0)!==_showOn){                                   // switched on or off: a show starts with the quiet part
@@ -3109,6 +3115,7 @@ wire('pulseDirSlider','pulseDirVal',   v=>parseInt(v), v=>['','height','width','
 wire('showClapSlider','showClapVal',   v=>parseInt(v), v=>+v===0?'off':'rise ≥ '+v+'%', v=>{ SHOW_CLAP=v; _micApply(); });
 wire('showFadeSlider','showFadeVal',   v=>parseInt(v), v=>v+' s', v=>{ SHOW_FADE=v; });
 wire('showScaleSlider','showScaleVal', v=>parseInt(v)/100, v=>v+'%', v=>{ SHOW_SCALE=v; });
+wire('showSpeedSlider','showSpeedVal', v=>parseInt(v)/100, v=>v+'%', v=>{ SHOW_SPEED=v; });
 document.getElementById('lifeColorInput').addEventListener('input', e=>{
   MONO_HEX=parseInt(e.target.value.slice(1),16);
 });
@@ -3201,9 +3208,7 @@ wire('bondSlider', 'bondVal', v=>parseInt(v), v=>v+' hits', v=>{ BOND_THRESHOLD=
 wire('lifeSlider', 'lifeVal', v=>parseInt(v), v=>v+' s', v=>{ BASE_LIFESPAN=v; updateViability(); });
 wire('childSlider', 'childVal', v=>parseInt(v), v=>v+' s', v=>{ PREG_INTERVAL=v; updateViability(); });
 wire('speedSlider', 'speedVal', v=>parseInt(v), v=>v, v=>{
-SPEED=v*0.45;
-TURN_SPEED=TURN_SPEED_BASE*(SPEED/SPEED_MAX);
-WANDER_STR=WANDER_STR_BASE*(SPEED/SPEED_MAX);
+_speedSet=v*0.45; _applySpeed();
 });
 wire('sensingSlider', 'sensingVal', v=>parseInt(v), v=>v, v=>{ SENSING_RADIUS=v; });
 wire('boltzRotSlider', 'boltzRotVal', v=>parseInt(v)/100, v=>(parseInt(v)/100).toFixed(2), v=>{ _BOLTZ_ROT=v; });
@@ -3365,6 +3370,14 @@ const TURN_SPEED_BASE = 0.07;   // heading-change cap per steerToward call at ma
 const WANDER_STR_BASE = 0.12;   // wander-angle jitter amplitude at max speed
 let TURN_SPEED = TURN_SPEED_BASE * (SPEED / SPEED_MAX);
 let WANDER_STR = WANDER_STR_BASE * (SPEED / SPEED_MAX);
+let _speedSet  = SPEED;     // what the speed slider says; SPEED is that × the life part's own factor (life signs show)
+function _applySpeed(){
+const s=_speedSet*(_showOn ? 1+(SHOW_SPEED-1)*_showK : 1);
+if(s===SPEED) return;
+SPEED=s;
+TURN_SPEED=TURN_SPEED_BASE*(SPEED/SPEED_MAX);
+WANDER_STR=WANDER_STR_BASE*(SPEED/SPEED_MAX);
+}
 const WALL_MARGIN = 80;
 const BOND_DIST = 90;
 // ── depth (2.5D) ──────────────────────────────────────────────────────────────
@@ -9325,7 +9338,7 @@ if(lastTime!==null && ts-lastTime < FRAME_MIN_MS-2) return;
 const dt=lastTime===null?0:Math.min((ts-lastTime)/1000,0.1);
 lastTime=ts;
 simClock+=dt;
-_showStep(dt);
+_showStep(dt); _applySpeed();
 if(++_sndTick>=6){ _sndTick=0; _sndUpdate(); } // sonification mappings at ~5 Hz
 _sndPredSchedule(); // predator ostinato needs per-frame look-ahead scheduling for a steady beat
 _sndLeadSchedule(); // generative Bach-arpeggio lead — same per-frame look-ahead scheduling
