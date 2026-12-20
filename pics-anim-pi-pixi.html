@@ -1319,7 +1319,7 @@ button:focus-visible, input:focus-visible{ outline:2px solid var(--accent); outl
   <div id="dbActions">
     <button id="aquariumBtn" title="Open the live aquarium in a new tab. Click any boid in the tank to bring it to the front for a couple of seconds, then it drifts back.">open aquarium ↗</button>
     <button id="popoutBtn" title="Open the live tank as a tall canvas-only strip filling the screen height. Click any boid in the tank to bring it to the front for a couple of seconds, then it drifts back.">pop-out canvas ↗</button>
-    <button id="piPopoutBtn" title="Same tall strip, but with everything the Pi does not need: no status mirroring back to this dashboard, no population pyramid. The sliders still steer it live — only the telemetry coming BACK is gone. Use this one on the Pi; use pop-out canvas on a machine with CPU to spare.">Pi pop-out ↗</button>
+    <button id="piPopoutBtn" title="Same tall strip, but with everything the Pi does not need: no status mirroring back to this dashboard, no population pyramid. The sliders still steer it live — only the telemetry coming BACK is gone. It shows the tank as the 32×192 LED panel does, one round dot per LED; press L in the window to switch between that and the ordinary picture. (On the Pi itself it starts with the ordinary picture, since the panel makes the dots.) Its title bar tells how many LEDs wide an adult shape is.">Pi pop-out ↗</button>
     <button id="playBtn" title="Pause / resume the aquarium">▶</button>
     <span class="hsep"></span>
     <button id="soundBtn" class="hbtn" title="Play sound — sonification of the tank (drone, colour chord, climax shimmer, event chimes). Tap the tank once to unlock audio.">🔇</button>
@@ -3275,12 +3275,53 @@ wire('pyramidRefreshSlider','pyramidRefreshVal',v=>parseInt(v),   v=>v+' s',  v=
 
 // ── canvas sizing ─────────────────────────────────────────────────────────────
 let SENSING_RADIUS = 40;
+// ── LED view ──────────────────────────────────────────────────────────────────
+// The Pi pop-out shows the tank as the 192×32 LED panel does: every frame is averaged down to one colour per LED and drawn
+// as that many round dots on black. The L key switches it on and off in any live tank. It starts switched off on Linux,
+// which is the Pi itself: there the real panel makes the dots. Never in an export.
+// The tank itself is untouched: it keeps running at the size of the window, unseen under the dots.
+const _led={ on:RUN_MODE==='tank' && LEAN_TANK && !/linux/i.test(navigator.platform||''), box:null, cv:null, half:null };
+// the canvas gets a whole number of screen pixels per LED, or the dots would be uneven
+function _ledResize(){
+if(!_led.on) return;
+const W=window.innerWidth, H=window.innerHeight, wide=W>H, nx=wide?192:32, ny=wide?32:192, dpr=window.devicePixelRatio||1;
+const p=Math.max(1,Math.floor(Math.min(W/nx,H/ny)*dpr))/dpr, w=Math.round(nx*p), h=Math.round(ny*p);
+canvas.width=w; canvas.height=h;
+if(!_led.box){
+  _led.box=document.createElement('div'); _led.cv=document.createElement('canvas'); _led.half=document.createElement('canvas');
+  _led.box.appendChild(_led.cv); document.body.appendChild(_led.box);
+}
+const x=Math.floor((W-w)/2), y=Math.floor((H-h)/2), dots='radial-gradient(circle closest-side,#000 74%,transparent 92%)';
+const at='position:absolute;left:'+x+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px;';
+_led.cv.width=nx; _led.cv.height=ny; _led.half.width=nx*2; _led.half.height=ny*2;
+_led.box.style.cssText='position:fixed;inset:0;background:#000;pointer-events:none;z-index:5';   // a click goes through to the tank
+_led.cv.style.cssText=at+'background:#0c0c0c;image-rendering:pixelated;-webkit-mask:'+dots+' 0 0/'+p+'px '+p+'px;mask:'+dots+' 0 0/'+p+'px '+p+'px';
+canvas.style.setProperty('left',x+'px','important'); canvas.style.setProperty('top',y+'px','important');
+}
+function _ledDraw(){                                             // right after each render, while WebGL still holds the picture
+if(!_led.on || !_led.box) return;
+const a=_led.half.getContext('2d'), b=_led.cv.getContext('2d');
+a.imageSmoothingEnabled=b.imageSmoothingEnabled=true; a.imageSmoothingQuality='high';
+a.fillStyle='#000'; a.fillRect(0,0,_led.half.width,_led.half.height);
+a.drawImage(canvas,0,0,_led.half.width,_led.half.height);
+b.drawImage(_led.half,0,0,_led.cv.width,_led.cv.height);       // exactly 2:1, so every LED is the average of its own pixels
+}
+function _ledSwitch(){
+_led.on=!_led.on;
+if(!_led.on){
+  if(_led.box) _led.box.style.display='none';
+  canvas.style.removeProperty('left'); canvas.style.removeProperty('top'); document.title='Boids Aquarium — live tank';
+}
+resize();
+}
+if(RUN_MODE==='tank') window.addEventListener('keydown',e=>{ if((e.key==='l'||e.key==='L') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) _ledSwitch(); });
 function resize() {
 if(RUN_MODE==='dash') return; // dashboard: canvas stays hidden and unsized
 const ui = document.getElementById('ui');
 const uiH = ui ? ui.offsetHeight + 8 : 0;
 canvas.width  = Math.max(window.innerWidth, 60);
 canvas.height = Math.max(window.innerHeight - uiH, 60);
+_ledResize();
 if(app) app.renderer.resize(canvas.width, canvas.height);
 // SENSING_RADIUS is controlled by the slider — not recalculated on resize
 }
@@ -8405,6 +8446,7 @@ if(!_idleText){
 }
 _idleText.x=w/2; _idleText.y=h/2; _idleText.visible=true;
 app.renderer.render(app.stage);
+_ledDraw();
 }
 
 function startSim(){
@@ -9356,6 +9398,7 @@ if(_fpsEl && ++_fpsThrottle>=5){
   const html=_living+' boids · <span style="color:'+col+'">'+preferredFamily+'</span>'+(_tcOn?' · ▶ '+_fmtSecs((performance.now()-_tcT0)/1000):'')
             +(_fpsNow?' · '+_fpsNow+' fps':'')+(_k3Shown?' · 3D ×'+_k3Shown:'')+_anemHint()+_murHint()+_dayHint()+_micHint()+_shapeHint()+_sndHint();
   if(html!==_fpsLastHTML){ _fpsLastHTML=html; _fpsEl.innerHTML=html; }
+  if(_led.on){ const t='LED 32×192 · '+_living+' boids'+_shapeHint()+_micHint(); if(document.title!==t) document.title=t; }   // the pop-out has no overlay: its title bar tells
 }
 for(const [k,t] of spawnFlashPairs){ if(t-dt<=0) spawnFlashPairs.delete(k); else spawnFlashPairs.set(k,t-dt); }
 
@@ -9544,6 +9587,7 @@ if(deathSplashes[i].age>=deathSplashes[i].duration) deathSplashes.splice(i,1);
 }
 
 app.renderer.render(app.stage);
+_ledDraw();
 // Status panel: update at ~6fps — genomeDiversity is O(N²) and DOM writes are expensive
 _statusThrottle++;
 if(_statusThrottle >= 5){ _statusThrottle=0; updateStatus(); if(RUN_MODE==='tank' && !LEAN_TANK) _postStatus(); }
@@ -9686,6 +9730,7 @@ KIOSK_RESTART     = ${runMode==='standalone'}; // a kiosk starts over when every
 resize = function(){
   canvas.width  = window.innerWidth;
   canvas.height = window.innerHeight;
+  _ledResize();
   if(app) app.renderer.resize(canvas.width, canvas.height);
 };
 SENSING_RADIUS = ${SENSING_RADIUS};
